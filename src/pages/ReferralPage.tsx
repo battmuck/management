@@ -10,10 +10,10 @@ import ContactFormSection from "@/components/ContactFormSection";
 import heroImage from "@/assets/hero-maui.jpg";
 
 const credibilityStats = [
-  { value: "4.96★", label: "Average Rating" },
+  { value: "4.95★", label: "Average Rating" },
   { value: "18%", label: "Above Market Revenue" },
-  { value: "100%", label: "Owner Retention" },
-  { value: "700+", label: "5-Star Reviews" },
+  { value: "1 in 3", label: "Owners With 2+ Homes" },
+  { value: "900+", label: "5-Star Reviews" },
 ];
 
 const steps = [
@@ -63,8 +63,8 @@ const agentBenefits = [
 const ownerBenefits = [
   {
     icon: Heart,
-    title: "100% Owner Retention",
-    description: "Not a single owner has left since we started. Your clients are in trusted hands.",
+    title: "Owners Who Stay and Refer",
+    description: "About 90% of our new owners come to us by referral, and 1 in 3 trust us with more than one home. Your clients are in trusted hands.",
   },
   {
     icon: TrendingUp,
@@ -73,8 +73,8 @@ const ownerBenefits = [
   },
   {
     icon: Shield,
-    title: "Zero Hidden Fees",
-    description: "One transparent management fee. We cover new listing photography, charge zero onboarding fees, and never mark up maintenance costs.",
+    title: "No Hidden Fees",
+    description: "Clear, upfront pricing for owners. No hidden fees.",
   },
   {
     icon: Star,
@@ -136,7 +136,7 @@ const ReferralPage = () => {
             A Property Manager Worth Referring.
           </h1>
           <p className="text-lg text-primary-foreground/80 font-sans max-w-2xl mx-auto mb-8 leading-relaxed">
-            No hidden fees. No surprise charges. 18% above-market revenue for your clients. Refer with confidence and <strong className="font-semibold text-primary-foreground">earn $1,200 per signed contract.</strong>
+            Transparent pricing with no hidden fees. 18% above-market revenue for your clients. Refer with confidence and <strong className="font-semibold text-primary-foreground">earn $1,200 per signed contract.</strong>
           </p>
           <Button size="lg" variant="secondary" onClick={scrollToForm} className="font-sans font-semibold text-base px-8">
             Partner with Us

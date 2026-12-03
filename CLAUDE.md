@@ -12,8 +12,8 @@ Boutique vacation rental property management on Maui. No hidden fees, personaliz
 
 ### Core differentiators (use these when writing copy)
 - **18% above Maui market average** revenue earned for owners in 2025
-- **100% owner retention** — no owner has ever left
-- **No hidden fees** — fully transparent pricing
+- **1 in 3 owners have multiple homes with us**, and about 90% of new owners come by referral. Do not claim 100% owner retention (an owner has left).
+- **Transparent pricing, no hidden fees.** Do not claim "no onboarding fee", "no markups" or "one flat fee" (we charge an onboarding fee and may add disclosed markups).
 - **Boutique model** — direct owner relationships, not a call center
 
 ### Primary audience

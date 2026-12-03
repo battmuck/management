@@ -11,13 +11,12 @@ const SLIDER_STEP = 5_000;
 const SLIDER_DEFAULT = 100_000;
 const SLIDER_TICKS = [30_000, 100_000, 200_000, 300_000];
 
-type FeeKey = "techFee" | "marketingFee" | "linenFee" | "onboardingFee" | "photographyFee";
+type FeeKey = "techFee" | "marketingFee" | "linenFee" | "photographyFee";
 
 const FEE_DEFINITIONS: { key: FeeKey; label: string; min: number; max: number }[] = [
   { key: "techFee",        label: "Tech Fee",        min: 120,  max: 600   },
   { key: "marketingFee",   label: "Marketing Fee",   min: 200,  max: 500   },
   { key: "linenFee",       label: "Linen Fee",       min: 600,  max: 1_800 },
-  { key: "onboardingFee",  label: "Onboarding Fee",  min: 500,  max: 1_500 },
   { key: "photographyFee", label: "Photography Fee", min: 500,  max: 1_500 },
 ];
 
@@ -42,7 +41,7 @@ export default function EarningsCalculator({ heading }: EarningsCalculatorProps 
   const [inputVal, setInputVal] = useState(fmtInput(SLIDER_DEFAULT));
   const [active, setActive] = useState<Record<FeeKey, boolean>>({
     techFee: true, marketingFee: true, linenFee: true,
-    onboardingFee: true, photographyFee: true,
+    photographyFee: true,
   });
 
   const toggle = (k: FeeKey) => setActive((p) => ({ ...p, [k]: !p[k] }));
