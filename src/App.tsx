@@ -9,6 +9,7 @@ import CompetitorPage from "./pages/CompetitorPage";
 import ManagementPage from "./pages/ManagementPage";
 import JobsPage from "./pages/JobsPage";
 import ReferralPage from "./pages/ReferralPage";
+import ComparePage from "./pages/ComparePage";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -31,6 +32,7 @@ const App = () => (
           <Route path="/management" element={<ManagementPage />} />
           <Route path="/jobs" element={<JobsPage />} />
           <Route path="/referral" element={<ReferralPage />} />
+          <Route path="/compare" element={<ComparePage />} />
           <Route path="/:competitorSlug" element={<CompetitorPage />} />
           {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
           <Route path="*" element={<NotFound />} />
