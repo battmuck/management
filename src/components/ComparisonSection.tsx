@@ -38,7 +38,7 @@ const comparisonData: ComparisonItem[] = [
     feature: "Airbnb Review Rating",
     us: "yes",
     them: "partial",
-    usNote: "4.96 / 5 average rating",
+    usNote: "4.95 / 5 average rating",
     themNote: "4.70 / 5 average rating",
   },
   {

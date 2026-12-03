@@ -13,8 +13,8 @@ const benefits = [
   },
   {
     icon: Shield,
-    title: "Complete Transparency",
-    description: "One simple management fee. No surprise charges for photography, marketing, or markups.",
+    title: "Transparent Pricing",
+    description: "Clear, upfront pricing for owners. No hidden fees.",
   },
   {
     icon: Home,
@@ -23,13 +23,13 @@ const benefits = [
   },
   {
     icon: Clock,
-    title: "100% Owner Retention",
-    description: "Our owners stay because we deliver results. Not a single owner has left since we started.",
+    title: "Owners Who Stay and Refer",
+    description: "About 90% of our new owners come to us by referral, and 1 in 3 trust us with more than one home.",
   },
   {
     icon: Award,
     title: "5-Star Guest Experience",
-    description: "Happy guests mean better reviews and more bookings. Our average rating: 4.9 stars.",
+    description: "Happy guests mean better reviews and more bookings. Our average rating: 4.95 stars.",
   },
 ];
 

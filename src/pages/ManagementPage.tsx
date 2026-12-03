@@ -17,18 +17,18 @@ const FORM_ID = "RhDA78jWo8HwM8qSO3kN";
 const FORM_NAME = "Property Management - General";
 
 const stats = [
-  { value: "4.96★", label: "Average Rating" },
+  { value: "4.95★", label: "Average Rating" },
   { value: "18%", label: "Above Market Revenue" },
-  { value: "100%", label: "Owner Retention" },
-  { value: "700+", label: "5-Star Reviews" },
+  { value: "1 in 3", label: "Owners With 2+ Homes" },
+  { value: "900+", label: "5-Star Reviews" },
 ];
 
 const approaches = [
   {
     icon: Shield,
-    title: "Transparent Fees",
+    title: "Transparent Pricing",
     description:
-      "One flat management fee applied only to accommodation revenue. No markups on maintenance, no onboarding costs, no surprises.",
+      "Clear, upfront pricing for owners. No hidden fees.",
   },
   {
     icon: TrendingUp,
