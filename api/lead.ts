@@ -112,13 +112,21 @@ async function saveToGhl(lead: LeadInput) {
   return contactId;
 }
 
+/** Vercel sets these itself; the client can't forge them (unlike the first x-forwarded-for entry). */
+function clientIp(req: VercelRequest): string {
+  const h = (name: string) => {
+    const v = req.headers[name];
+    return (Array.isArray(v) ? v[0] : v)?.split(",")[0]?.trim();
+  };
+  return h("x-real-ip") || h("x-vercel-forwarded-for") || "unknown";
+}
+
 async function sendMetaLead(lead: LeadInput, req: VercelRequest) {
   const pixelId = env("META_PIXEL_ID");
   const token = env("META_CAPI_ACCESS_TOKEN");
-  const fwd = req.headers["x-forwarded-for"];
-  const ip = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim();
+  const ip = clientIp(req);
   const event = buildMetaEvent(lead, {
-    ip,
+    ip: ip === "unknown" ? undefined : ip,
     userAgent: req.headers["user-agent"] as string | undefined,
     nowSec: Math.floor(Date.now() / 1000),
   });
@@ -138,12 +146,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ ok: false });
   }
-  const fwd = req.headers["x-forwarded-for"];
-  const ip = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim() || "unknown";
+  const ip = clientIp(req);
   if (rateLimited(ip)) return res.status(429).json({ ok: false, error: "Too many requests. Please try again later." });
 
   const result = validateLead(req.body);
-  if (result.ok && rateLimited(`e:${result.lead.email}:${ip}`, Date.now(), 3)) {
+  // Tight limit per email+IP, plus a looser one per email alone that an IP change can't dodge.
+  if (
+    result.ok &&
+    (rateLimited(`e:${result.lead.email}:${ip}`, Date.now(), 3) || rateLimited(`e:${result.lead.email}`, Date.now(), 10))
+  ) {
     return res.status(429).json({ ok: false, error: "Too many requests. Please try again later." });
   }
   if (!result.ok) {

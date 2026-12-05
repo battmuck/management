@@ -9,12 +9,12 @@ const body = {
 
 function handlerFrom(ip: string, b: unknown) {
   const res = { code: 0, json: undefined as unknown, setHeader: vi.fn(), status(c: number) { this.code = c; return { json: (j: unknown) => { res.json = j; } }; } };
-  return handler({ method: "POST", body: b, headers: { "x-forwarded-for": ip, "user-agent": "ua" } }, res).then(() => res);
+  return handler({ method: "POST", body: b, headers: { "x-real-ip": ip, "user-agent": "ua" } }, res).then(() => res);
 }
 let n = 0;
 function run(b: unknown, method = "POST") {
   const res = { code: 0, json: undefined as unknown, setHeader: vi.fn(), status(c: number) { this.code = c; return { json: (j: unknown) => { res.json = j; } }; } };
-  return handler({ method, body: b, headers: { "x-forwarded-for": `9.9.9.${++n}`, "user-agent": "ua" } }, res).then(() => res);
+  return handler({ method, body: b, headers: { "x-real-ip": `9.9.9.${++n}`, "user-agent": "ua" } }, res).then(() => res);
 }
 
 describe("POST /api/lead", () => {
@@ -73,6 +73,15 @@ describe("POST /api/lead", () => {
     for (let i = 0; i < 3; i++) expect((await same({ ...body, email: "spam@example.com" })).code).toBe(200);
     expect((await same({ ...body, email: "spam@example.com" })).code).toBe(429);
     expect((await run({ ...body, email: "spam@example.com" })).code).toBe(200);
+  });
+
+  it("caps one email across many IPs and ignores a forged x-forwarded-for", async () => {
+    let code = 0;
+    for (let i = 0; i < 11; i++) code = (await run({ ...body, email: "many@example.com" })).code;
+    expect(code).toBe(429);
+    const res = { code: 0, json: undefined as unknown, setHeader: vi.fn(), status(c: number) { this.code = c; return { json: (j: unknown) => { res.json = j; } }; } };
+    for (let i = 0; i < 7; i++) await handler({ method: "POST", body: { ...body, email: `f${i}@example.com` }, headers: { "x-real-ip": "7.7.7.7", "x-forwarded-for": `1.1.1.${i}` } }, res);
+    expect(res.code).toBe(429);
   });
 
   it("fails closed when the duplicate lookup errors", async () => {
