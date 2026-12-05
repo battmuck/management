@@ -12,7 +12,7 @@ Flow: form -> `POST /api/lead` -> (1) GHL contact upsert + tags, (2) Meta Conver
 - `META_TEST_EVENT_CODE` (optional): set only while testing, remove after.
 
 ## GHL workflows
-The API creates contacts, so "Form Submitted" triggers no longer fire for these forms. The route adds tag `owner lead` and re-adds `lead-form-submitted` on every submit. Point the Slack alert and confirmation email workflows at "Tag added: lead-form-submitted". Turn off the GHL "Meta CAPI Lead Event" workflow so Meta isn't sent two server Leads.
+The API creates contacts, so "Form Submitted" triggers no longer fire for these forms. The route adds tag `owner lead` and re-adds a per-form tag on every submit (`lead-form-general`, `lead-form-myperfectstays`, `lead-form-vacasa`). The Slack alert and confirmation email workflows have "Tag added" triggers for these, next to their old form triggers. Turn off the GHL "Meta CAPI Lead Event" workflow so Meta isn't sent two server Leads.
 
 ## GTM
 Give the Meta Lead tag `{{DLV - event_id}}` as its Event ID, or pause it, so a browser Lead from GTM is not counted next to the one from the page.

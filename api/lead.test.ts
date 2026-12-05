@@ -49,6 +49,8 @@ describe("POST /api/lead", () => {
     expect(meta.data[0].event_id).toBe("evt-1");
     expect(meta.data[0].event_name).toBe("Lead");
     expect(meta.test_event_code).toBeUndefined();
+    expect(calls[2].init.body).toContain("lead-form-general");
+    expect(calls[3].init.body).toContain("lead-form-general");
   });
 
   it("still succeeds when Meta fails, and fails clearly when GHL fails", async () => {

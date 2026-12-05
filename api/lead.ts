@@ -14,9 +14,13 @@ const GHL = "https://services.leadconnectorhq.com";
 const GHL_VERSION = "2021-07-28";
 /** GHL custom field that holds the visitor's message (used by the Slack alert). */
 const MESSAGE_FIELD_ID = "BC1eEjuKOYx3Iy4dcVEc";
-/** Added every submission. Existing workflows trigger on this tag being added. */
 const OWNER_TAG = "owner lead";
-const SUBMIT_TAG = "lead-form-submitted";
+/** Added on every submission, one per form. The Slack alert and email workflows trigger on these. */
+const SUBMIT_TAGS: Record<string, string> = {
+  RhDA78jWo8HwM8qSO3kN: "lead-form-general",
+  NIkdCb3EJxwZ7DtCplGq: "lead-form-myperfectstays",
+  JXIHFP8UKDl66myqY3K5: "lead-form-vacasa",
+};
 
 function env(name: string): string {
   const v = process.env[name];
@@ -101,16 +105,19 @@ async function saveToGhl(lead: LeadInput, quiet = false) {
 
   if (quiet) return contactId;
 
+  const submitTag = SUBMIT_TAGS[lead.formId];
+  if (!submitTag) throw new Error(`No submit tag for form ${lead.formId}`);
+
   // Remove then re-add so the "tag added" workflows run on every submission.
   await ghl(`/contacts/${contactId}/tags`, {
     token,
     method: "DELETE",
-    body: JSON.stringify({ tags: [SUBMIT_TAG] }),
+    body: JSON.stringify({ tags: [submitTag] }),
   }).catch(() => undefined);
   await ghl(`/contacts/${contactId}/tags`, {
     token,
     method: "POST",
-    body: JSON.stringify({ tags: [SUBMIT_TAG] }),
+    body: JSON.stringify({ tags: [submitTag] }),
   });
   return contactId;
 }
