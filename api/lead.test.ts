@@ -75,10 +75,15 @@ describe("POST /api/lead", () => {
     expect((await run({ ...body, email: "spam@example.com" })).code).toBe(200);
   });
 
-  it("caps one email across many IPs and ignores a forged x-forwarded-for", async () => {
+  it("quietly caps side effects for one email across many IPs and ignores a forged x-forwarded-for", async () => {
     let code = 0;
-    for (let i = 0; i < 11; i++) code = (await run({ ...body, email: "many@example.com" })).code;
-    expect(code).toBe(429);
+    for (let i = 0; i < 10; i++) await run({ ...body, email: "many@example.com" });
+    calls.length = 0;
+    code = (await run({ ...body, email: "many@example.com" })).code;
+    expect(code).toBe(200);
+    const urls = calls.map((c) => c.url);
+    expect(urls.some((u) => u.includes("graph.facebook.com"))).toBe(false);
+    expect(urls.some((u) => u.endsWith("/tags"))).toBe(false);
     const res = { code: 0, json: undefined as unknown, setHeader: vi.fn(), status(c: number) { this.code = c; return { json: (j: unknown) => { res.json = j; } }; } };
     for (let i = 0; i < 7; i++) await handler({ method: "POST", body: { ...body, email: `f${i}@example.com` }, headers: { "x-real-ip": "7.7.7.7", "x-forwarded-for": `1.1.1.${i}` } }, res);
     expect(res.code).toBe(429);

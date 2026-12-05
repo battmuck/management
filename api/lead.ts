@@ -50,7 +50,7 @@ export function rateLimited(key: string, now = Date.now(), max = 5, windowMs = 1
   return recent.length > max;
 }
 
-async function saveToGhl(lead: LeadInput) {
+async function saveToGhl(lead: LeadInput, quiet = false) {
   const token = env("GHL_API_TOKEN");
   const locationId = env("GHL_LOCATION_ID");
 
@@ -97,6 +97,8 @@ async function saveToGhl(lead: LeadInput) {
     contactId = created?.contact?.id;
   }
   if (!contactId) throw new Error("GHL returned no contact id");
+
+  if (quiet) return contactId;
 
   // Remove then re-add so the "tag added" workflows run on every submission.
   await ghl(`/contacts/${contactId}/tags`, {
@@ -150,11 +152,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (rateLimited(ip)) return res.status(429).json({ ok: false, error: "Too many requests. Please try again later." });
 
   const result = validateLead(req.body);
-  // Tight limit per email+IP, plus a looser one per email alone that an IP change can't dodge.
-  if (
-    result.ok &&
-    (rateLimited(`e:${result.lead.email}:${ip}`, Date.now(), 3) || rateLimited(`e:${result.lead.email}`, Date.now(), 10))
-  ) {
+  // Hard limit per email+IP: it can only block the sender's own connection.
+  if (result.ok && rateLimited(`e:${result.lead.email}:${ip}`, Date.now(), 3)) {
     return res.status(429).json({ ok: false, error: "Too many requests. Please try again later." });
   }
   if (!result.ok) {
@@ -162,14 +161,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ ok: false, error: result.error });
   }
 
+  // Looser per-email cap across all IPs. Anyone can fill it for someone else's address,
+  // so going over it never rejects: the lead is still saved, but workflows, Slack and
+  // Meta are not triggered again.
+  const quiet = rateLimited(`e:${result.lead.email}`, Date.now(), 10);
+
   // The lead matters most: save it first. Meta failing must never lose a lead.
   let contactId: string | undefined;
   try {
-    contactId = await saveToGhl(result.lead);
+    contactId = await saveToGhl(result.lead, quiet);
   } catch (err) {
     console.error("lead: GHL save failed", err);
     return res.status(502).json({ ok: false, error: "We couldn't send that. Please call us at 808-793-5372." });
   }
+  if (quiet) return res.status(200).json({ ok: true, contactId });
   try {
     await sendMetaLead(result.lead, req);
   } catch (err) {
