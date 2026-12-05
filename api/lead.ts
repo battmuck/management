@@ -64,6 +64,7 @@ async function saveToGhl(lead: LeadInput, quiet = false) {
   // If the lookup fails we throw (502 to the visitor) rather than risk creating a duplicate.
   let contactId: string | undefined = dup?.contact?.id;
 
+  if (contactId && quiet) return contactId; // over the cap: write nothing more for an existing contact
   if (contactId) {
     await ghl(`/contacts/${contactId}/notes`, {
       token,
@@ -174,11 +175,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.error("lead: GHL save failed", err);
     return res.status(502).json({ ok: false, error: "We couldn't send that. Please call us at 808-793-5372." });
   }
-  if (quiet) return res.status(200).json({ ok: true, contactId });
+  if (quiet) return res.status(200).json({ ok: true });
   try {
     await sendMetaLead(result.lead, req);
   } catch (err) {
     console.error("lead: Meta CAPI failed", err);
   }
-  return res.status(200).json({ ok: true, contactId });
+  return res.status(200).json({ ok: true });
 }

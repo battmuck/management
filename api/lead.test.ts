@@ -75,6 +75,19 @@ describe("POST /api/lead", () => {
     expect((await run({ ...body, email: "spam@example.com" })).code).toBe(200);
   });
 
+  it("never returns the GHL contact id to the browser", async () => {
+    const res = await run({ ...body, email: "idcheck@example.com" });
+    expect(JSON.stringify(res.json)).not.toContain("c1");
+  });
+
+  it("writes nothing for an existing contact once over the cap", async () => {
+    existing = true;
+    for (let i = 0; i < 10; i++) await run({ ...body, email: "capped@example.com" });
+    calls.length = 0;
+    expect((await run({ ...body, email: "capped@example.com" })).code).toBe(200);
+    expect(calls.every((c) => c.init.method === "GET")).toBe(true);
+  });
+
   it("quietly caps side effects for one email across many IPs and ignores a forged x-forwarded-for", async () => {
     let code = 0;
     for (let i = 0; i < 10; i++) await run({ ...body, email: "many@example.com" });
