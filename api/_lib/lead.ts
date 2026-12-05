@@ -52,7 +52,8 @@ export function validateLead(body: unknown): ValidationResult {
 
   // Bots fill every field or submit instantly. Pretend success so they don't retry.
   if (str("website")) return { ok: false, error: "spam", silent: true };
-  if (typeof b.elapsedMs === "number" && b.elapsedMs < 1500) {
+  // The timing value is required: a request that leaves it out is not our form.
+  if (typeof b.elapsedMs !== "number" || b.elapsedMs < 1500) {
     return { ok: false, error: "too fast", silent: true };
   }
 

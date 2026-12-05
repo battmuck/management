@@ -7,20 +7,23 @@ const body = {
   eventId: "evt-1", elapsedMs: 5000, fbp: "fb.1.1.2", fbc: "",
 };
 
+let n = 0;
 function run(b: unknown, method = "POST") {
   const res = { code: 0, json: undefined as unknown, setHeader: vi.fn(), status(c: number) { this.code = c; return { json: (j: unknown) => { res.json = j; } }; } };
-  return handler({ method, body: b, headers: { "x-forwarded-for": "9.9.9.9", "user-agent": "ua" } }, res).then(() => res);
+  return handler({ method, body: b, headers: { "x-forwarded-for": `9.9.9.${++n}`, "user-agent": "ua" } }, res).then(() => res);
 }
 
 describe("POST /api/lead", () => {
   const calls: { url: string; init: RequestInit }[] = [];
+  let existing = false;
   beforeEach(() => {
     calls.length = 0;
+    existing = false;
     process.env.GHL_API_TOKEN = "t"; process.env.GHL_LOCATION_ID = "loc";
     process.env.META_PIXEL_ID = "123"; process.env.META_CAPI_ACCESS_TOKEN = "m";
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
       calls.push({ url, init });
-      const json = url.includes("/contacts/upsert") ? { contact: { id: "c1" } } : {};
+      const json = url.includes("/duplicate") ? (existing ? { contact: { id: "old1" } } : {}) : url.includes("/contacts/") && init.method === "POST" && !url.includes("/tags") && !url.includes("/notes") ? { contact: { id: "c1" } } : {};
       return new Response(JSON.stringify(json), { status: 200 });
     }));
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -31,13 +34,14 @@ describe("POST /api/lead", () => {
     const res = await run(body);
     expect(res.code).toBe(200);
     expect(calls.map((c) => c.url.replace(/\?.*/, ""))).toEqual([
-      "https://services.leadconnectorhq.com/contacts/upsert",
+      "https://services.leadconnectorhq.com/contacts/search/duplicate",
+      "https://services.leadconnectorhq.com/contacts/",
       "https://services.leadconnectorhq.com/contacts/c1/tags",
       "https://services.leadconnectorhq.com/contacts/c1/tags",
       "https://graph.facebook.com/v21.0/123/events",
     ]);
-    expect(calls.map((c) => c.init.method)).toEqual(["POST", "DELETE", "POST", "POST"]);
-    const meta = JSON.parse(calls[3].init.body as string);
+    expect(calls.map((c) => c.init.method)).toEqual(["GET", "POST", "DELETE", "POST", "POST"]);
+    const meta = JSON.parse(calls[4].init.body as string);
     expect(meta.data[0].event_id).toBe("evt-1");
     expect(meta.data[0].event_name).toBe("Lead");
     expect(meta.test_event_code).toBeUndefined();
@@ -51,8 +55,24 @@ describe("POST /api/lead", () => {
     expect((await run(body)).code).toBe(502);
   });
 
+  it("does not overwrite an existing contact, only adds a note and tags", async () => {
+    existing = true;
+    expect((await run({ ...body, email: "old@example.com" })).code).toBe(200);
+    const urls = calls.map((c) => c.url.replace(/\?.*/, "").replace("https://services.leadconnectorhq.com", ""));
+    expect(urls).toContain("/contacts/old1/notes");
+    expect(urls).not.toContain("/contacts/");
+    expect(urls).not.toContain("/contacts/upsert");
+  });
+
+  it("rate limits repeat submits for one email", async () => {
+    for (let i = 0; i < 3; i++) expect((await run({ ...body, email: "spam@example.com" })).code).toBe(200);
+    expect((await run({ ...body, email: "spam@example.com" })).code).toBe(429);
+  });
+
   it("drops bots without touching GHL or Meta", async () => {
     expect((await run({ ...body, website: "spam" })).code).toBe(200);
+    expect(calls.length).toBe(0);
+    expect((await run({ ...body, elapsedMs: undefined })).code).toBe(200);
     expect(calls.length).toBe(0);
     expect((await run(body, "GET")).code).toBe(405);
   });

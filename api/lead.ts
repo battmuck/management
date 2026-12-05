@@ -41,32 +41,63 @@ async function ghl(path: string, init: RequestInit & { token: string }) {
   return text ? JSON.parse(text) : {};
 }
 
+/** Best-effort per-instance limiter. Real protection needs Turnstile or a shared store. */
+const hits = new Map<string, number[]>();
+export function rateLimited(key: string, now = Date.now(), max = 5, windowMs = 10 * 60_000): boolean {
+  const recent = (hits.get(key) || []).filter((t) => now - t < windowMs);
+  recent.push(now);
+  hits.set(key, recent);
+  return recent.length > max;
+}
+
 async function saveToGhl(lead: LeadInput) {
   const token = env("GHL_API_TOKEN");
   const locationId = env("GHL_LOCATION_ID");
 
-  const tags = [OWNER_TAG];
-  if (lead.smsConsent) tags.push("sms consent");
+  // Never overwrite a contact we already have with unauthenticated form data.
+  // Existing contacts keep their name, phone and consent; the submission is
+  // recorded as a note and the workflows are re-triggered through tags.
+  const dup = await ghl(
+    `/contacts/search/duplicate?locationId=${encodeURIComponent(locationId)}&email=${encodeURIComponent(lead.email)}`,
+    { token, method: "GET" },
+  ).catch(() => ({}));
+  let contactId: string | undefined = dup?.contact?.id;
 
-  const upsert = await ghl("/contacts/upsert", {
-    token,
-    method: "POST",
-    body: JSON.stringify({
-      locationId,
-      firstName: lead.firstName,
-      lastName: lead.lastName,
-      email: lead.email,
-      phone: normalizePhone(lead.phone),
-      source: lead.formName,
-      tags,
-      customFields: lead.message ? [{ id: MESSAGE_FIELD_ID, field_value: lead.message }] : [],
-    }),
-  });
-  const contactId: string = upsert?.contact?.id;
-  if (!contactId) throw new Error("GHL upsert returned no contact id");
+  if (contactId) {
+    await ghl(`/contacts/${contactId}/notes`, {
+      token,
+      method: "POST",
+      body: JSON.stringify({
+        body: `Website form (${lead.formName}) submitted again. Name given: ${lead.firstName} ${lead.lastName}. Phone given: ${lead.phone}. Message: ${lead.message || "(none)"}. SMS consent box checked: ${lead.smsConsent ? "yes" : "no"}.`,
+      }),
+    });
+    await ghl(`/contacts/${contactId}/tags`, {
+      token,
+      method: "POST",
+      body: JSON.stringify({ tags: [OWNER_TAG] }),
+    });
+  } else {
+    const tags = [OWNER_TAG];
+    if (lead.smsConsent) tags.push("sms consent");
+    const created = await ghl("/contacts/", {
+      token,
+      method: "POST",
+      body: JSON.stringify({
+        locationId,
+        firstName: lead.firstName,
+        lastName: lead.lastName,
+        email: lead.email,
+        phone: normalizePhone(lead.phone),
+        source: lead.formName,
+        tags,
+        customFields: lead.message ? [{ id: MESSAGE_FIELD_ID, field_value: lead.message }] : [],
+      }),
+    });
+    contactId = created?.contact?.id;
+  }
+  if (!contactId) throw new Error("GHL returned no contact id");
 
-  // Remove then re-add so the "tag added" workflows run on every submission,
-  // including people who are already in GoHighLevel.
+  // Remove then re-add so the "tag added" workflows run on every submission.
   await ghl(`/contacts/${contactId}/tags`, {
     token,
     method: "DELETE",
@@ -106,7 +137,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ ok: false });
   }
+  const fwd = req.headers["x-forwarded-for"];
+  const ip = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim() || "unknown";
+  if (rateLimited(ip)) return res.status(429).json({ ok: false, error: "Too many requests. Please try again later." });
+
   const result = validateLead(req.body);
+  if (result.ok && rateLimited(`e:${result.lead.email}`, Date.now(), 3)) {
+    return res.status(429).json({ ok: false, error: "Too many requests. Please try again later." });
+  }
   if (!result.ok) {
     if (result.silent) return res.status(200).json({ ok: true });
     return res.status(400).json({ ok: false, error: result.error });
