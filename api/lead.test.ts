@@ -7,6 +7,10 @@ const body = {
   eventId: "evt-1", elapsedMs: 5000, fbp: "fb.1.1.2", fbc: "",
 };
 
+function handlerFrom(ip: string, b: unknown) {
+  const res = { code: 0, json: undefined as unknown, setHeader: vi.fn(), status(c: number) { this.code = c; return { json: (j: unknown) => { res.json = j; } }; } };
+  return handler({ method: "POST", body: b, headers: { "x-forwarded-for": ip, "user-agent": "ua" } }, res).then(() => res);
+}
 let n = 0;
 function run(b: unknown, method = "POST") {
   const res = { code: 0, json: undefined as unknown, setHeader: vi.fn(), status(c: number) { this.code = c; return { json: (j: unknown) => { res.json = j; } }; } };
@@ -64,9 +68,17 @@ describe("POST /api/lead", () => {
     expect(urls).not.toContain("/contacts/upsert");
   });
 
-  it("rate limits repeat submits for one email", async () => {
-    for (let i = 0; i < 3; i++) expect((await run({ ...body, email: "spam@example.com" })).code).toBe(200);
-    expect((await run({ ...body, email: "spam@example.com" })).code).toBe(429);
+  it("rate limits repeat submits for one email from one IP, not from other IPs", async () => {
+    const same = (b: unknown) => handlerFrom("5.5.5.5", b);
+    for (let i = 0; i < 3; i++) expect((await same({ ...body, email: "spam@example.com" })).code).toBe(200);
+    expect((await same({ ...body, email: "spam@example.com" })).code).toBe(429);
+    expect((await run({ ...body, email: "spam@example.com" })).code).toBe(200);
+  });
+
+  it("fails closed when the duplicate lookup errors", async () => {
+    (fetch as unknown as ReturnType<typeof vi.fn>).mockImplementation(async () => new Response("no", { status: 500 }));
+    expect((await run({ ...body, email: "lookup@example.com" })).code).toBe(502);
+    expect(calls.some((c) => c.init.method === "POST" && c.url.endsWith("/contacts/"))).toBe(false);
   });
 
   it("drops bots without touching GHL or Meta", async () => {

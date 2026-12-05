@@ -60,7 +60,8 @@ async function saveToGhl(lead: LeadInput) {
   const dup = await ghl(
     `/contacts/search/duplicate?locationId=${encodeURIComponent(locationId)}&email=${encodeURIComponent(lead.email)}`,
     { token, method: "GET" },
-  ).catch(() => ({}));
+  );
+  // If the lookup fails we throw (502 to the visitor) rather than risk creating a duplicate.
   let contactId: string | undefined = dup?.contact?.id;
 
   if (contactId) {
@@ -142,7 +143,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (rateLimited(ip)) return res.status(429).json({ ok: false, error: "Too many requests. Please try again later." });
 
   const result = validateLead(req.body);
-  if (result.ok && rateLimited(`e:${result.lead.email}`, Date.now(), 3)) {
+  if (result.ok && rateLimited(`e:${result.lead.email}:${ip}`, Date.now(), 3)) {
     return res.status(429).json({ ok: false, error: "Too many requests. Please try again later." });
   }
   if (!result.ok) {
