@@ -1,0 +1,129 @@
+/** Minimal shapes of the Vercel request and response, so no extra dependency is needed. */
+type VercelRequest = {
+  method?: string;
+  body?: unknown;
+  headers: Record<string, string | string[] | undefined>;
+};
+type VercelResponse = {
+  setHeader(name: string, value: string): void;
+  status(code: number): { json(body: unknown): unknown };
+};
+import { buildMetaEvent, normalizePhone, validateLead, type LeadInput } from "./_lib/lead";
+
+const GHL = "https://services.leadconnectorhq.com";
+const GHL_VERSION = "2021-07-28";
+/** GHL custom field that holds the visitor's message (used by the Slack alert). */
+const MESSAGE_FIELD_ID = "BC1eEjuKOYx3Iy4dcVEc";
+/** Added every submission. Existing workflows trigger on this tag being added. */
+const OWNER_TAG = "owner lead";
+const SUBMIT_TAG = "lead-form-submitted";
+
+function env(name: string): string {
+  const v = process.env[name];
+  if (!v) throw new Error(`Missing env var ${name}`);
+  return v;
+}
+
+async function ghl(path: string, init: RequestInit & { token: string }) {
+  const { token, ...rest } = init;
+  const res = await fetch(`${GHL}${path}`, {
+    ...rest,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Version: GHL_VERSION,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      ...(rest.headers || {}),
+    },
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`GHL ${path} ${res.status}: ${text.slice(0, 300)}`);
+  return text ? JSON.parse(text) : {};
+}
+
+async function saveToGhl(lead: LeadInput) {
+  const token = env("GHL_API_TOKEN");
+  const locationId = env("GHL_LOCATION_ID");
+
+  const tags = [OWNER_TAG];
+  if (lead.smsConsent) tags.push("sms consent");
+
+  const upsert = await ghl("/contacts/upsert", {
+    token,
+    method: "POST",
+    body: JSON.stringify({
+      locationId,
+      firstName: lead.firstName,
+      lastName: lead.lastName,
+      email: lead.email,
+      phone: normalizePhone(lead.phone),
+      source: lead.formName,
+      tags,
+      customFields: lead.message ? [{ id: MESSAGE_FIELD_ID, field_value: lead.message }] : [],
+    }),
+  });
+  const contactId: string = upsert?.contact?.id;
+  if (!contactId) throw new Error("GHL upsert returned no contact id");
+
+  // Remove then re-add so the "tag added" workflows run on every submission,
+  // including people who are already in GoHighLevel.
+  await ghl(`/contacts/${contactId}/tags`, {
+    token,
+    method: "DELETE",
+    body: JSON.stringify({ tags: [SUBMIT_TAG] }),
+  }).catch(() => undefined);
+  await ghl(`/contacts/${contactId}/tags`, {
+    token,
+    method: "POST",
+    body: JSON.stringify({ tags: [SUBMIT_TAG] }),
+  });
+  return contactId;
+}
+
+async function sendMetaLead(lead: LeadInput, req: VercelRequest) {
+  const pixelId = env("META_PIXEL_ID");
+  const token = env("META_CAPI_ACCESS_TOKEN");
+  const fwd = req.headers["x-forwarded-for"];
+  const ip = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim();
+  const event = buildMetaEvent(lead, {
+    ip,
+    userAgent: req.headers["user-agent"] as string | undefined,
+    nowSec: Math.floor(Date.now() / 1000),
+  });
+  const body: Record<string, unknown> = { data: [event] };
+  if (process.env.META_TEST_EVENT_CODE) body.test_event_code = process.env.META_TEST_EVENT_CODE;
+
+  const res = await fetch(`https://graph.facebook.com/v21.0/${pixelId}/events?access_token=${token}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`Meta CAPI ${res.status}: ${(await res.text()).slice(0, 300)}`);
+}
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    return res.status(405).json({ ok: false });
+  }
+  const result = validateLead(req.body);
+  if (!result.ok) {
+    if (result.silent) return res.status(200).json({ ok: true });
+    return res.status(400).json({ ok: false, error: result.error });
+  }
+
+  // The lead matters most: save it first. Meta failing must never lose a lead.
+  let contactId: string | undefined;
+  try {
+    contactId = await saveToGhl(result.lead);
+  } catch (err) {
+    console.error("lead: GHL save failed", err);
+    return res.status(502).json({ ok: false, error: "We couldn't send that. Please call us at 808-793-5372." });
+  }
+  try {
+    await sendMetaLead(result.lead, req);
+  } catch (err) {
+    console.error("lead: Meta CAPI failed", err);
+  }
+  return res.status(200).json({ ok: true, contactId });
+}

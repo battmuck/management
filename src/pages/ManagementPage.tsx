@@ -11,6 +11,7 @@ import EarningsCalculator from "@/components/EarningsCalculator";
 import TestimonialsSection from "@/components/TestimonialsSection";
 import GuestReviewsSection from "@/components/GuestReviewsSection";
 import ContactFormSection from "@/components/ContactFormSection";
+import OwnerLeadForm from "@/components/OwnerLeadForm";
 import Footer from "@/components/Footer";
 
 const FORM_ID = "RhDA78jWo8HwM8qSO3kN";
@@ -100,16 +101,6 @@ const ManagementPage = () => {
         "content",
         "Hawaii Vacation Homes offers full-service vacation rental management in Maui. We maximize owner revenue with expert Airbnb management, guest services, and local support. Get a free revenue estimate."
       );
-    }
-    if (
-      !document.querySelector(
-        'script[src="https://link.msgsndr.com/js/form_embed.js"]'
-      )
-    ) {
-      const script = document.createElement("script");
-      script.src = "https://link.msgsndr.com/js/form_embed.js";
-      script.async = true;
-      document.body.appendChild(script);
     }
   }, []);
 
@@ -221,30 +212,7 @@ const ManagementPage = () => {
                 <p className="text-muted-foreground font-sans text-sm md:text-base mb-0 text-center">
                   See what your Maui vacation rental could earn with professional management.
                 </p>
-                <iframe
-                  src={`https://api.leadconnectorhq.com/widget/form/${FORM_ID}`}
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                    minHeight: "450px",
-                    border: "none",
-                    borderRadius: "3px",
-                  }}
-                  id={`inline-${FORM_ID}`}
-                  data-layout="{'id':'INLINE'}"
-                  data-trigger-type="alwaysShow"
-                  data-trigger-value=""
-                  data-activation-type="alwaysActivated"
-                  data-activation-value=""
-                  data-deactivation-type="neverDeactivate"
-                  data-deactivation-value=""
-                  data-form-name={FORM_NAME}
-                  data-height="593"
-                  data-layout-iframe-id={`inline-${FORM_ID}`}
-                  data-form-id={FORM_ID}
-                  title={FORM_NAME}
-                  scrolling="no"
-                />
+                <div className="mt-4"><OwnerLeadForm formId={FORM_ID} formName={FORM_NAME} /></div>
               </div>
 
             </div>
