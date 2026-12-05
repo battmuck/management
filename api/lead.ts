@@ -8,7 +8,7 @@ type VercelResponse = {
   setHeader(name: string, value: string): void;
   status(code: number): { json(body: unknown): unknown };
 };
-import { buildMetaEvent, normalizePhone, validateLead, type LeadInput } from "./_lib/lead";
+import { buildMetaEvent, normalizePhone, validateLead, type LeadInput } from "./_lib/lead.js";
 
 const GHL = "https://services.leadconnectorhq.com";
 const GHL_VERSION = "2021-07-28";
