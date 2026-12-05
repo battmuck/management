@@ -141,7 +141,19 @@ async function sendMetaLead(lead: LeadInput, req: VercelRequest) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`Meta CAPI ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Meta CAPI ${res.status}: ${text.slice(0, 300)}`);
+  // Meta answers 200 even for a wrong test code, so log what it says it received (no personal data).
+  let received: unknown;
+  let trace: unknown;
+  try {
+    const j = JSON.parse(text);
+    received = j.events_received;
+    trace = j.fbtrace_id;
+  } catch {
+    /* not JSON */
+  }
+  console.info("lead: Meta CAPI ok", { received, trace, testCodeLength: process.env.META_TEST_EVENT_CODE?.length ?? 0, eventId: lead.eventId });
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
