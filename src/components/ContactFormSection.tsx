@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import OwnerLeadForm from "@/components/OwnerLeadForm";
+import { OWNER_FORM_IDS } from "@/lib/formIds";
 import { CompetitorConfig } from "@/config/competitors";
 import q409Image from "@/assets/MAD_7285.JPG";
 
@@ -18,14 +20,17 @@ const ContactFormSection = ({ competitor, formId: formIdProp, formName: formName
   const formId   = formIdProp   || competitor?.formId   || DEFAULT_FORM_ID;
   const formName = formNameProp || competitor?.formName || DEFAULT_FORM_NAME;
 
+  const isOwnerForm = OWNER_FORM_IDS.has(formId);
+
   useEffect(() => {
+    if (isOwnerForm) return;
     if (!document.querySelector('script[src="https://link.msgsndr.com/js/form_embed.js"]')) {
       const script = document.createElement("script");
       script.src = "https://link.msgsndr.com/js/form_embed.js";
       script.async = true;
       document.body.appendChild(script);
     }
-  }, []);
+  }, [isOwnerForm]);
 
   return (
     <section id={sectionId || "contact-form"} className="section-padding bg-background">
@@ -48,6 +53,9 @@ const ContactFormSection = ({ competitor, formId: formIdProp, formName: formName
                 {subheading || "Get a free, no-obligation property evaluation. We'll show you exactly how much more your Maui property could be earning."}
               </p>
 
+              {isOwnerForm ? (
+                <div className="mt-6"><OwnerLeadForm formId={formId} formName={formName} /></div>
+              ) : (
               <iframe
                 src={`https://api.leadconnectorhq.com/widget/form/${formId}`}
                 style={{ width: "100%", height: "100%", border: "none", borderRadius: "3px", marginTop: "-40px", marginBottom: "-24px" }}
@@ -66,6 +74,7 @@ const ContactFormSection = ({ competitor, formId: formIdProp, formName: formName
                 title={formName}
                 scrolling="no"
               />
+              )}
             </div>
 
           </div>
