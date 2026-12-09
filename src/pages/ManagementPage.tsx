@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { Phone, TrendingUp, Users, Shield, Home, CheckCircle } from "lucide-react";
+import { Phone, CheckCircle, Star } from "lucide-react";
+import { SALES_PHONE, SALES_PHONE_TEL } from "@/config/contact";
 import heroImage from "@/assets/hero-maui.jpg";
 import mattJulia from "@/assets/Matt-Julia.jpg";
 import imgLivingRoom from "@/assets/P207-living-room.jpg";
@@ -19,36 +20,42 @@ const FORM_NAME = "Property Management - General";
 
 const stats = [
   { value: "4.95★", label: "Average Rating" },
-  { value: "18%", label: "Above Market Revenue" },
+  { value: "26%", label: "Above Market Revenue" },
   { value: "1 in 3", label: "Owners With 2+ Homes" },
   { value: "900+", label: "5-Star Reviews" },
 ];
 
 const approaches = [
   {
-    icon: Shield,
-    title: "Transparent Pricing",
-    description:
-      "Clear, upfront pricing for owners. No hidden fees.",
+    title: "Transparent pricing",
+    description: "Clear, upfront pricing with no hidden fees. You always know what you pay and why.",
   },
   {
-    icon: TrendingUp,
-    title: "Dynamic Pricing",
-    description:
-      "Daily market analysis keeps your property priced to maximize occupancy and revenue across every season and booking window.",
+    title: "Dynamic pricing",
+    description: "Daily market analysis keeps your rate right for every season and booking window.",
   },
   {
-    icon: Users,
-    title: "Boutique Service",
-    description:
-      "Every property gets hands-on, personalized care. Your home isn't just a number in a portfolio. It gets individualized attention from a team that treats it like their own.",
+    title: "Boutique service",
+    description: "Hands-on, personal care from a small team. Your home is never just a number.",
   },
   {
-    icon: Home,
-    title: "Asset Protection",
-    description:
-      "Proactive maintenance and a local presence on Maui means issues get caught early. We care for your property the way we'd care for our own home.",
+    title: "Asset protection",
+    description: "We're on Maui every day, so small issues get caught early, before they cost you.",
   },
+];
+
+/** Dividers between the 4 pillars: 1 column on phones, 2 on tablets, 4 on desktop. */
+const PILLAR_BORDERS = [
+  "",
+  "border-t sm:border-t-0 sm:border-l sm:pl-7",
+  "border-t lg:border-t-0 lg:border-l lg:pl-7",
+  "border-t sm:border-l sm:pl-7 lg:border-t-0",
+];
+
+const promises = [
+  "You talk to us directly, not a call center",
+  "Transparent pricing with no hidden fees",
+  "About 80% of new owners come by referral",
 ];
 
 const services = [
@@ -126,6 +133,7 @@ const ManagementPage = () => {
               {[
                 { label: "Why Choose Us", id: "benefits" },
                 { label: "Calculate Earnings", id: "earnings-calculator" },
+                { label: "Owner Reviews", id: "owner-reviews" },
               ].map((link) => (
                 <button
                   key={link.label}
@@ -135,28 +143,29 @@ const ManagementPage = () => {
                   {link.label}
                 </button>
               ))}
-              <a
-                href="https://hawaiivacationhomes.com/search-results/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-sm font-sans font-medium text-foreground/70 hover:text-foreground transition-colors"
-              >
-                Our Properties
-              </a>
             </nav>
             <a
-              href="tel:8087935372"
-              className="hidden md:flex items-center gap-2 text-sm font-sans font-medium text-foreground/70 hover:text-foreground transition-colors"
+              href={SALES_PHONE_TEL}
+              className="hidden md:flex items-center gap-2 text-sm font-sans font-semibold text-foreground hover:text-primary transition-colors"
             >
               <Phone className="w-4 h-4" />
-              808-793-5372
+              {SALES_PHONE}
+            </a>
+            {/* Tap to call, mobile only */}
+            <a
+              href={SALES_PHONE_TEL}
+              aria-label={`Call ${SALES_PHONE}`}
+              className="md:hidden flex h-10 w-10 items-center justify-center rounded-md border border-border text-primary"
+            >
+              <Phone className="w-4 h-4" />
             </a>
             <Button
               size="sm"
               className="font-sans font-medium"
               onClick={() => scrollTo("contact-form")}
             >
-              Get Free Evaluation
+              <span className="sm:hidden">Free Estimate</span>
+              <span className="hidden sm:inline">Get Free Estimate</span>
             </Button>
           </div>
         </div>
@@ -166,14 +175,15 @@ const ManagementPage = () => {
         {/* ── Hero ── */}
         <section
           id="hero"
-          className="relative min-h-screen flex items-center pt-24 md:pt-28 pb-56 md:pb-52"
+          className="relative min-h-screen flex flex-col justify-center lg:flex-row lg:items-center pt-24 md:pt-28 lg:pb-52"
         >
           {/* Background */}
           <div
             className="absolute inset-0 bg-cover bg-center bg-no-repeat"
             style={{ backgroundImage: `url(${heroImage})` }}
           >
-            <div className="absolute inset-0 bg-foreground/60" />
+            {/* Darker behind the text, lighter on the right so the photo shows */}
+            <div className="absolute inset-0 bg-foreground/75 lg:bg-transparent lg:bg-gradient-to-r lg:from-foreground/85 lg:via-foreground/55 lg:to-foreground/25" />
           </div>
 
           {/* Content */}
@@ -194,23 +204,33 @@ const ManagementPage = () => {
                   </span>
                 </h1>
                 <p
-                  className="text-lg md:text-xl text-primary-foreground/85 font-sans font-light max-w-xl mx-auto lg:mx-0 mb-8 animate-fade-in"
+                  className="text-lg md:text-xl text-primary-foreground/85 font-sans font-light max-w-xl mx-auto lg:mx-0 mb-6 lg:mb-8 animate-fade-in"
                   style={{ animationDelay: "0.2s" }}
                 >
-                  Full-service vacation rental management for Maui property owners. We handle listing optimization, guest services, and maintenance coordination so you earn more and manage nothing.
+                  A local Maui team that handles your listing, guests and upkeep, so your home earns more and you manage nothing.
                 </p>
+                {/* Proof chips, mobile only: the stats bar sits below the form there */}
+                <div className="lg:hidden flex flex-wrap justify-center gap-2 animate-fade-in" style={{ animationDelay: "0.25s" }}>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-foreground/25 bg-primary-foreground/10 px-3 py-1.5 text-xs font-sans font-medium text-primary-foreground">
+                    <Star className="h-3.5 w-3.5 fill-[hsl(43_90%_55%)] text-[hsl(43_90%_55%)]" />
+                    4.95 average rating
+                  </span>
+                  <span className="inline-flex items-center rounded-full border border-primary-foreground/25 bg-primary-foreground/10 px-3 py-1.5 text-xs font-sans font-medium text-primary-foreground">
+                    26% above Maui market
+                  </span>
+                </div>
               </div>
 
               {/* Right — form */}
               <div
-                className="bg-background/95 backdrop-blur-sm rounded-lg p-4 md:p-5 shadow-2xl animate-fade-in min-h-[500px] md:min-h-[550px]"
+                className="bg-background rounded-xl p-5 md:p-7 shadow-2xl animate-fade-in"
                 style={{ animationDelay: "0.2s" }}
               >
-                <h2 className="text-2xl md:text-3xl font-serif font-semibold text-foreground mt-1 mb-1 text-center">
+                <h2 className="text-2xl md:text-3xl font-serif font-semibold text-foreground mb-1">
                   Free Revenue Estimate
                 </h2>
-                <p className="text-muted-foreground font-sans text-sm md:text-base mb-0 text-center">
-                  See what your Maui vacation rental could earn with professional management.
+                <p className="text-muted-foreground font-sans text-sm md:text-base mb-0">
+                  See what your Maui rental could earn with us. Takes 30 seconds.
                 </p>
                 <div className="mt-4"><OwnerLeadForm formId={FORM_ID} formName={FORM_NAME} /></div>
               </div>
@@ -219,7 +239,7 @@ const ManagementPage = () => {
           </div>
 
           {/* Stats bar */}
-          <div className="absolute bottom-0 left-0 right-0 bg-foreground">
+          <div className="relative z-10 mt-10 lg:mt-0 lg:absolute lg:bottom-0 lg:left-0 lg:right-0 bg-foreground">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
               <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
                 {stats.map((stat, i) => (
@@ -246,32 +266,38 @@ const ManagementPage = () => {
             <div className="grid lg:grid-cols-2 gap-12 lg:gap-20 items-center">
               {/* Left — text */}
               <div>
-                <p className="text-xs font-sans font-semibold uppercase tracking-[0.2em] text-primary mb-5 leading-relaxed">
-                  A Boutique, Locally Based Approach to High-Performing<br />
-                  Maui Vacation Rental Management
+                <p className="text-xs font-sans font-semibold uppercase tracking-[0.2em] text-primary mb-4">
+                  Local team. Real people.
                 </p>
                 <h2 className="text-3xl md:text-4xl lg:text-5xl font-serif font-semibold text-foreground mb-6 leading-tight">
                   Your Trusted Partner For Maui Property Management
                 </h2>
-                {/* Dotted divider */}
-                <div className="flex gap-1 mb-6">
-                  {Array.from({ length: 28 }).map((_, i) => (
-                    <div key={i} className="w-1.5 h-1.5 rounded-full bg-primary/40 shrink-0" />
+                <p className="text-base md:text-lg text-muted-foreground font-sans leading-relaxed mb-6">
+                  Owning a vacation rental on Maui should feel rewarding, not overwhelming. We're on-island every day, caring for your home with the same pride as our own.
+                </p>
+                <ul className="space-y-3 mb-8">
+                  {promises.map((p) => (
+                    <li key={p} className="flex items-center gap-3 text-base font-sans text-foreground">
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
+                      {p}
+                    </li>
                   ))}
+                </ul>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6">
+                  <Button
+                    size="lg"
+                    onClick={() => scrollTo("contact-form")}
+                    className="font-sans font-semibold tracking-widest text-sm uppercase rounded-full px-10 py-6"
+                  >
+                    Get a Free Revenue Estimate
+                  </Button>
+                  <a
+                    href={SALES_PHONE_TEL}
+                    className="text-sm font-sans font-semibold text-foreground underline underline-offset-4 hover:text-primary text-center sm:text-left"
+                  >
+                    or call {SALES_PHONE}
+                  </a>
                 </div>
-                <p className="text-base md:text-lg text-muted-foreground font-sans leading-relaxed mb-5">
-                  Owning a vacation rental on Maui should feel rewarding, not overwhelming. At Hawaii Vacation Homes, we offer hands-on, performance-driven management designed to protect your investment, maximize revenue, and deliver exceptional guest experiences. As a locally based, family-run team, we're on-island every day, ensuring your property is cared for with the same attention and pride as our own.
-                </p>
-                <p className="text-base md:text-lg text-muted-foreground font-sans leading-relaxed mb-8">
-                  From high-performing marketing and transparent pricing to professional cleaning, maintenance coordination, and 24/7 guest support, we handle every detail so you never have to stress about your home.
-                </p>
-                <Button
-                  size="lg"
-                  onClick={() => scrollTo("contact-form")}
-                  className="font-sans font-semibold tracking-widest text-sm uppercase rounded-full px-10 py-6"
-                >
-                  Get a Free Revenue Estimate
-                </Button>
               </div>
 
               {/* Right — image */}
@@ -291,35 +317,37 @@ const ManagementPage = () => {
         {/* ── Our Approach ── */}
         <section id="benefits" className="section-padding bg-background">
           <div className="container-narrow mx-auto">
-            <div className="text-center mb-12">
-              <p className="text-sm font-sans font-semibold uppercase tracking-widest text-primary mb-3">
-                Our Approach
-              </p>
-              <h2 className="text-3xl md:text-4xl lg:text-5xl font-serif font-semibold text-foreground mb-4">
-                A Boutique Standard of Care
-              </h2>
-              <p className="text-lg md:text-xl text-muted-foreground font-sans max-w-2xl mx-auto leading-relaxed">
-                We treat every home as our own, blending high-end hospitality
-                with data-driven revenue management to deliver exceptional
-                results for discerning owners.
+            <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 lg:gap-16 mb-10 lg:mb-14">
+              <div>
+                <p className="text-xs font-sans font-semibold uppercase tracking-[0.2em] text-primary mb-3">
+                  Our Approach
+                </p>
+                <h2 className="text-3xl md:text-4xl lg:text-5xl font-serif font-semibold text-foreground leading-tight">
+                  A Boutique Standard of Care
+                </h2>
+              </div>
+              <p className="text-base md:text-lg text-muted-foreground font-sans leading-relaxed lg:max-w-sm">
+                High-end hospitality plus data-driven pricing, for owners who want their home cared for and earning.
               </p>
             </div>
-            <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
-              {approaches.map((item) => (
-                <div
+            <ol className="grid sm:grid-cols-2 lg:grid-cols-4 border-t border-border">
+              {approaches.map((item, i) => (
+                <li
                   key={item.title}
-                  className="bg-card border border-border/40 rounded-xl p-6 hover:shadow-md transition-shadow"
+                  className={`border-border pt-7 pb-6 sm:pr-7 ${PILLAR_BORDERS[i]}`}
                 >
-                  <item.icon className="w-8 h-8 text-primary mb-5" />
-                  <h3 className="text-lg font-serif font-semibold text-foreground mb-2">
+                  <p className="text-[15px] font-serif font-semibold text-primary mb-2.5">
+                    {String(i + 1).padStart(2, "0")}
+                  </p>
+                  <h3 className="text-[22px] leading-7 font-serif font-semibold text-foreground mb-2.5">
                     {item.title}
                   </h3>
-                  <p className="text-muted-foreground font-sans text-sm leading-relaxed">
+                  <p className="text-muted-foreground font-sans text-[15px] leading-6">
                     {item.description}
                   </p>
-                </div>
+                </li>
               ))}
-            </div>
+            </ol>
           </div>
         </section>
 
@@ -384,7 +412,7 @@ const ManagementPage = () => {
                 className="font-sans font-semibold px-10"
                 onClick={() => scrollTo("contact-form")}
               >
-                Learn More About Our Services →
+                Get My Free Estimate →
               </Button>
             </div>
           </div>

@@ -2,6 +2,7 @@ import { FormEvent, useRef, useState } from "react";
 import { CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { submitLead, type LeadFormValues } from "@/lib/submitLead";
+import { RESPONSE_PROMISE } from "@/config/contact";
 
 const empty: LeadFormValues = {
   firstName: "", lastName: "", phone: "", email: "", message: "", smsConsent: false, website: "",
@@ -14,6 +15,7 @@ type Props = { formId: string; formName: string };
 
 const OwnerLeadForm = ({ formId, formName }: Props) => {
   const [values, setValues] = useState<LeadFormValues>(empty);
+  const [property, setProperty] = useState("");
   const [status, setStatus] = useState<"idle" | "sending" | "done">("idle");
   const [error, setError] = useState("");
   const shownAt = useRef(Date.now());
@@ -27,7 +29,9 @@ const OwnerLeadForm = ({ formId, formName }: Props) => {
     setStatus("sending");
     setError("");
     try {
-      await submitLead({ values, formId, formName, elapsedMs: Date.now() - shownAt.current });
+      // The property goes into the existing GHL message field, so no GHL changes are needed.
+      const message = property.trim() ? `Property: ${property.trim()}` : "";
+      await submitLead({ values: { ...values, message }, formId, formName, elapsedMs: Date.now() - shownAt.current });
       setStatus("done");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
@@ -41,7 +45,7 @@ const OwnerLeadForm = ({ formId, formName }: Props) => {
         <CheckCircle className="mx-auto mb-3 h-10 w-10 text-primary" />
         <h3 className="text-2xl font-serif font-semibold text-foreground">Mahalo!</h3>
         <p className="mt-2 text-sm text-muted-foreground font-sans">
-          We got your request. Check your email, and we will follow up within 24 hours.
+          We got your request. Our team will reach out within 1 business day.
         </p>
       </div>
     );
@@ -49,32 +53,32 @@ const OwnerLeadForm = ({ formId, formName }: Props) => {
 
   return (
     <form onSubmit={onSubmit} className="space-y-4 text-left" noValidate={false}>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block text-sm font-sans font-medium text-foreground">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        <label className="block min-w-0 text-sm font-sans font-medium text-foreground">
           First Name *
           <input className={`${inputClass} mt-1`} required autoComplete="given-name" placeholder="First Name"
             value={values.firstName} onChange={(e) => set("firstName", e.target.value)} />
         </label>
-        <label className="block text-sm font-sans font-medium text-foreground">
+        <label className="block min-w-0 text-sm font-sans font-medium text-foreground">
           Last Name *
           <input className={`${inputClass} mt-1`} required autoComplete="family-name" placeholder="Last Name"
             value={values.lastName} onChange={(e) => set("lastName", e.target.value)} />
         </label>
       </div>
       <label className="block text-sm font-sans font-medium text-foreground">
-        Phone *
-        <input className={`${inputClass} mt-1`} required type="tel" autoComplete="tel" placeholder="Phone"
-          value={values.phone} onChange={(e) => set("phone", e.target.value)} />
-      </label>
-      <label className="block text-sm font-sans font-medium text-foreground">
         Email *
         <input className={`${inputClass} mt-1`} required type="email" autoComplete="email" placeholder="Email"
           value={values.email} onChange={(e) => set("email", e.target.value)} />
       </label>
       <label className="block text-sm font-sans font-medium text-foreground">
-        Message
-        <textarea className={`${inputClass} mt-1 min-h-[100px]`} placeholder="Share more about your inquiry here"
-          value={values.message} onChange={(e) => set("message", e.target.value)} />
+        Phone *
+        <input className={`${inputClass} mt-1`} required type="tel" autoComplete="tel" placeholder="Phone"
+          value={values.phone} onChange={(e) => set("phone", e.target.value)} />
+      </label>
+      <label className="block text-sm font-sans font-medium text-foreground">
+        Property <span className="font-normal text-muted-foreground">(complex or address, optional)</span>
+        <input className={`${inputClass} mt-1`} autoComplete="street-address" placeholder="e.g. Kihei Kai Nani 131"
+          value={property} onChange={(e) => setProperty(e.target.value)} />
       </label>
 
       {/* Honeypot: hidden from people, filled by bots. */}
@@ -84,8 +88,9 @@ const OwnerLeadForm = ({ formId, formName }: Props) => {
         </label>
       </div>
 
-      <label className="flex items-start gap-3 text-xs font-sans text-muted-foreground leading-relaxed">
-        <input type="checkbox" className="mt-1" checked={values.smsConsent}
+      {/* Consent wording is kept word for word (SMS compliance). Only the styling is lighter. */}
+      <label className="flex items-start gap-3 text-[11px] font-sans text-muted-foreground leading-snug">
+        <input type="checkbox" className="mt-0.5 shrink-0" checked={values.smsConsent}
           onChange={(e) => set("smsConsent", e.target.checked)} />
         <span>
           I agree to receive text messages from Hawaii Equity Management LLC at the phone number provided about my
@@ -98,9 +103,12 @@ const OwnerLeadForm = ({ formId, formName }: Props) => {
 
       {error && <p className="text-sm text-destructive font-sans" role="alert">{error}</p>}
 
-      <Button type="submit" size="lg" className="w-full" disabled={status === "sending"}>
-        {status === "sending" ? "Sending..." : "Send Message"}
-      </Button>
+      <div>
+        <Button type="submit" size="lg" className="w-full font-semibold" disabled={status === "sending"}>
+          {status === "sending" ? "Sending..." : "Get My Free Estimate →"}
+        </Button>
+        <p className="mt-3 text-center text-xs font-sans text-muted-foreground">{RESPONSE_PROMISE}</p>
+      </div>
     </form>
   );
 };
