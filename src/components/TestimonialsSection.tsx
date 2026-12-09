@@ -19,7 +19,7 @@ const testimonials = [
     rating: 5,
   },
   {
-    quote: "[Hawaii Vacation Homes] always goes above and beyond my expectations for taking care of my vacation rental property. I never need to get involved. When I have questions for him, he’s quick to respond with clear answers. I highly recommend him.",
+    quote: "[Matt] always goes above and beyond my expectations for taking care of my vacation rental property. I never need to get involved. When I have questions for him, he’s quick to respond with clear answers. I highly recommend him.",
     author: "Charlotte C.",
     property: "Property Owner",
     rating: 5,
