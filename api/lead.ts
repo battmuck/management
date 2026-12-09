@@ -192,7 +192,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     contactId = await saveToGhl(result.lead, quiet);
   } catch (err) {
     console.error("lead: GHL save failed", err);
-    return res.status(502).json({ ok: false, error: "We couldn't send that. Please call us at 808-793-5372." });
+    return res.status(502).json({ ok: false, error: "We couldn't send that. Please call us at 808-495-0907." });
   }
   if (quiet) return res.status(200).json({ ok: true });
   try {

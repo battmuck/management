@@ -66,7 +66,7 @@ const TestimonialsSection = () => {
   const goTo = useCallback((index: number) => embla?.scrollTo(index), [embla]);
 
   return (
-    <section className="section-padding bg-primary text-primary-foreground">
+    <section id="owner-reviews" className="section-padding bg-primary text-primary-foreground scroll-mt-20">
       <div className="container-narrow mx-auto">
         <div className="text-center mb-12">
           <h2 className="text-3xl md:text-4xl lg:text-5xl font-serif font-semibold text-primary-foreground mb-4">

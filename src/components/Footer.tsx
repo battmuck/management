@@ -1,12 +1,13 @@
 import { Link } from "react-router-dom";
 import logoHorizontal from "@/assets/logo-horizontal-light.png";
 import { Phone, Mail, MapPin } from "lucide-react";
+import { SALES_PHONE, SALES_PHONE_TEL } from "@/config/contact";
 
 const Footer = () => {
   return (
     <footer className="bg-primary/5 py-16">
       <div className="container-narrow mx-auto px-4">
-        <div className="grid md:grid-cols-4 gap-10 mb-12">
+        <div className="grid md:grid-cols-[1fr_0.9fr_1.2fr_1.4fr] gap-10 mb-12">
 
           {/* Column 1 — Logo & License */}
           <div className="md:col-span-1 flex flex-col">
@@ -74,17 +75,17 @@ const Footer = () => {
               Contact
             </h3>
             <div className="space-y-3">
-              <a href="tel:8087935372" className="flex items-center gap-3 group">
+              <a href={SALES_PHONE_TEL} className="flex items-center gap-3 group">
                 <div className="w-8 h-8 rounded-md bg-primary/20 flex items-center justify-center shrink-0">
                   <Phone className="w-4 h-4 text-primary" />
                 </div>
-                <span className="font-sans text-sm text-foreground/80 group-hover:text-primary transition-colors">808-793-5372</span>
+                <span className="font-sans text-sm text-foreground/80 group-hover:text-primary transition-colors">{SALES_PHONE}</span>
               </a>
-              <a href="mailto:aloha@hawaiivacationhomes.com" className="flex items-center gap-3 group">
+              <a href="mailto:aloha@hawaiivacationhomes.com" className="flex min-w-0 items-center gap-3 group">
                 <div className="w-8 h-8 rounded-md bg-primary/20 flex items-center justify-center shrink-0">
                   <Mail className="w-4 h-4 text-primary" />
                 </div>
-                <span className="font-sans text-sm text-foreground/80 group-hover:text-primary transition-colors">aloha@hawaiivacationhomes.com</span>
+                <span className="min-w-0 [overflow-wrap:anywhere] font-sans text-sm text-foreground/80 group-hover:text-primary transition-colors">aloha@hawaiivacationhomes.com</span>
               </a>
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-md bg-primary/20 flex items-center justify-center shrink-0">
