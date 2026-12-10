@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const REVENUE_MULTIPLIER = 1.18;
+const REVENUE_MULTIPLIER = 1.24;
 const SLIDER_MIN = 30_000;
 const SLIDER_MAX = 300_000;
 const SLIDER_STEP = 5_000;
@@ -255,7 +255,7 @@ export default function EarningsCalculator({ heading }: EarningsCalculatorProps 
                 <p className="text-3xl font-serif font-bold text-primary-foreground tabular-nums">{fmt(hvhRev)}</p>
                 <div className="inline-flex items-center gap-1 mt-2 bg-primary-foreground/20 rounded-full px-2.5 py-1">
                   <TrendingUp className="w-3 h-3 text-primary-foreground/80" />
-                  <span className="text-xs font-sans font-medium text-primary-foreground">+18% vs. market average</span>
+                  <span className="text-xs font-sans font-medium text-primary-foreground">+24% vs. market average</span>
                 </div>
               </div>
 
@@ -329,7 +329,7 @@ export default function EarningsCalculator({ heading }: EarningsCalculatorProps 
         {/* Disclaimer */}
         <p className="text-xs font-sans text-muted-foreground/60 text-center mt-5 max-w-2xl mx-auto leading-relaxed">
           Results are estimates only. Past performance is not a guarantee of future results.
-          18% revenue figure based on outperforming the Maui market in 2025.
+          24% revenue figure based on outperforming the Maui market in 2026.
           Competitor fees vary; ranges based on typical industry averages.
         </p>
 
