@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { TrendingUp, Tag, Building2, Home, ShieldCheck, Star, Lock } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -34,15 +34,32 @@ function fmtInput(n: number) {
 
 interface EarningsCalculatorProps {
   heading?: string;
+  /** Hide the heading and intro line, for pages that put their own above it. */
+  hideHeading?: boolean;
+  /** Where the "Get Your Free Estimate" button goes. Defaults to the hero form. */
+  ctaHref?: string;
+  ctaLabel?: string;
+  /** Called with the revenue figure whenever it changes. */
+  onRevenueChange?: (revenue: number) => void;
 }
 
-export default function EarningsCalculator({ heading }: EarningsCalculatorProps = {}) {
+export default function EarningsCalculator({
+  heading,
+  hideHeading = false,
+  ctaHref = "#hero",
+  ctaLabel = "Get Your Free Estimate",
+  onRevenueChange,
+}: EarningsCalculatorProps = {}) {
   const [revenue, setRevenue] = useState(SLIDER_DEFAULT);
   const [inputVal, setInputVal] = useState(fmtInput(SLIDER_DEFAULT));
   const [active, setActive] = useState<Record<FeeKey, boolean>>({
     techFee: true, marketingFee: true, linenFee: true,
     photographyFee: true,
   });
+
+  useEffect(() => {
+    onRevenueChange?.(revenue);
+  }, [revenue, onRevenueChange]);
 
   const toggle = (k: FeeKey) => setActive((p) => ({ ...p, [k]: !p[k] }));
 
@@ -81,6 +98,7 @@ export default function EarningsCalculator({ heading }: EarningsCalculatorProps 
       <div className="container-narrow">
 
         {/* Heading */}
+        {!hideHeading && (
         <div className="text-center mb-8">
           <h2 className="text-3xl md:text-4xl font-serif font-semibold text-foreground mb-3">
             {heading ?? "See How Much More You Could Earn"}
@@ -89,6 +107,7 @@ export default function EarningsCalculator({ heading }: EarningsCalculatorProps 
             Not all property managers are created equal. See how we compare.
           </p>
         </div>
+        )}
 
         {/* ── Main card ── */}
         <div className="max-w-3xl mx-auto rounded-2xl overflow-hidden shadow-lg border border-border bg-background">
@@ -308,10 +327,10 @@ export default function EarningsCalculator({ heading }: EarningsCalculatorProps 
               {/* Right — CTA */}
               <div className="flex flex-col items-start sm:items-end gap-2 shrink-0">
                 <a
-                  href="#hero"
+                  href={ctaHref}
                   className="inline-flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground font-sans font-semibold text-sm px-7 py-4 rounded-xl transition-colors duration-150"
                 >
-                  Get Your Free Estimate
+                  {ctaLabel}
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M17 8l4 4m0 0l-4 4m4-4H3" />
                   </svg>
