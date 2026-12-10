@@ -11,7 +11,7 @@ Boutique Maui vacation rental property management company. This is a conversion-
 Boutique vacation rental property management on Maui. No hidden fees, personalized service — positioned against large-scale operators like Vacasa and MyPerfectStays.
 
 ### Core differentiators (use these when writing copy)
-- **26% above Maui market average** revenue earned for owners in 2025 (was 18%; updated Dec 2026 per Matt)
+- **24% above Maui market average** revenue earned for owners in 2026 (was 18%, then 26% for 2025; updated Dec 2026 per Matt)
 - **1 in 3 owners have multiple homes with us**, and about 80% of new owners come by referral. Do not claim 100% owner retention (an owner has left).
 - **Transparent pricing, no hidden fees.** Do not claim "no onboarding fee", "no markups" or "one flat fee" (we charge an onboarding fee and may add disclosed markups).
 - **Boutique model** — direct owner relationships, not a call center

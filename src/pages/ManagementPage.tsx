@@ -20,7 +20,7 @@ const FORM_NAME = "Property Management - General";
 
 const stats = [
   { value: "4.95★", label: "Average Rating" },
-  { value: "26%", label: "Above Market Revenue" },
+  { value: "24%", label: "Above Market Revenue" },
   { value: "1 in 3", label: "Owners With 2+ Homes" },
   { value: "900+", label: "5-Star Reviews" },
 ];
@@ -216,7 +216,7 @@ const ManagementPage = () => {
                     4.95 average rating
                   </span>
                   <span className="inline-flex items-center rounded-full border border-primary-foreground/25 bg-primary-foreground/10 px-3 py-1.5 text-xs font-sans font-medium text-primary-foreground">
-                    26% above Maui market
+                    24% above Maui market
                   </span>
                 </div>
               </div>
