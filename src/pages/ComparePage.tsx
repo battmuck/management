@@ -7,6 +7,7 @@ import EarningsCalculator from "@/components/EarningsCalculator";
 import ContactFormSection from "@/components/ContactFormSection";
 import TestimonialsSection from "@/components/TestimonialsSection";
 import Footer from "@/components/Footer";
+import { SALES_PHONE, SALES_PHONE_TEL } from "@/config/contact";
 
 /**
  * Landing page for the "compare what you could earn" ads.
@@ -24,7 +25,7 @@ const FORM_SECTION_ID = "estimate-form";
 
 const stats = [
   { value: "4.95★", label: "Average Rating" },
-  { value: "18%", label: "Above Market Revenue" },
+  { value: "24%", label: "Above Market Revenue" },
   { value: "1 in 3", label: "Owners With 2+ Homes" },
   { value: "900+", label: "5-Star Reviews" },
 ];
@@ -72,11 +73,11 @@ const ComparePage = () => {
           </a>
           <div className="flex items-center gap-4">
             <a
-              href="tel:8087935372"
+              href={SALES_PHONE_TEL}
               className="hidden md:flex items-center gap-2 text-sm font-sans font-medium text-foreground/70 hover:text-foreground transition-colors"
             >
               <Phone className="w-4 h-4" />
-              808-793-5372
+              {SALES_PHONE}
             </a>
             <Button size="sm" className="font-sans font-medium" onClick={scrollToForm}>
               Get My Custom Estimate
