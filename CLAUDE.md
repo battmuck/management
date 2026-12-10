@@ -11,8 +11,8 @@ Boutique Maui vacation rental property management company. This is a conversion-
 Boutique vacation rental property management on Maui. No hidden fees, personalized service — positioned against large-scale operators like Vacasa and MyPerfectStays.
 
 ### Core differentiators (use these when writing copy)
-- **18% above Maui market average** revenue earned for owners in 2025
-- **1 in 3 owners have multiple homes with us**, and about 90% of new owners come by referral. Do not claim 100% owner retention (an owner has left).
+- **24% above Maui market average** revenue earned for owners in 2026 (was 18%, then 26% for 2025; updated Dec 2026 per Matt)
+- **1 in 3 owners have multiple homes with us**, and about 80% of new owners come by referral. Do not claim 100% owner retention (an owner has left).
 - **Transparent pricing, no hidden fees.** Do not claim "no onboarding fee", "no markups" or "one flat fee" (we charge an onboarding fee and may add disclosed markups).
 - **Boutique model** — direct owner relationships, not a call center
 
@@ -23,7 +23,10 @@ Maui vacation rental owners — ideally owners of premium properties who want to
 Real estate agents who close Maui vacation rental sales and can refer new owners to us.
 
 ### Lead flow
-After form submission: email first → phone call. Target response within 24 hours.
+After form submission our team calls the owner to learn about the property and goals, then shares the revenue estimate after the call. Promise on the site: "Our team will reach out within 1 business day." Do not promise email or 24 hours.
+
+### Voice
+Write as a team and a business ("we", "our team"), not as one person. Do not name Matt in new copy. Sales phone: 808-495-0907 (`src/config/contact.ts`).
 
 ## Referral Program (`/referral`)
 

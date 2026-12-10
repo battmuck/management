@@ -4,7 +4,7 @@ const benefits = [
   {
     icon: TrendingUp,
     title: "Maximize Your Revenue",
-    description: "In 2025, Hawaii Vacation Homes generated an average of 18% higher nightly revenue compared to comparable properties",
+    description: "In 2026, Hawaii Vacation Homes earned 24% higher revenue than the Maui market average",
   },
   {
     icon: Users,
@@ -24,7 +24,7 @@ const benefits = [
   {
     icon: Clock,
     title: "Owners Who Stay and Refer",
-    description: "About 90% of our new owners come to us by referral, and 1 in 3 trust us with more than one home.",
+    description: "About 80% of our new owners come to us by referral, and 1 in 3 trust us with more than one home.",
   },
   {
     icon: Award,

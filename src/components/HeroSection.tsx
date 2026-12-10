@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import heroImage from "@/assets/hero-maui.jpg";
 import { Button } from "@/components/ui/button";
+import OwnerLeadForm from "@/components/OwnerLeadForm";
 import { CompetitorConfig } from "@/config/competitors";
 
 interface HeroSectionProps {
@@ -78,25 +79,7 @@ const HeroSection = ({ competitor }: HeroSectionProps) => {
             <p className="text-muted-foreground font-sans text-sm md:text-base mb-0 text-center">
               See how much more your property could earn
             </p>
-            
-            <iframe
-              src={`https://api.leadconnectorhq.com/widget/form/${formId}`}
-              style={{ width: "100%", height: "100%", minHeight: "450px", border: "none", borderRadius: "3px" }}
-              id={`inline-${formId}`}
-              data-layout="{'id':'INLINE'}"
-              data-trigger-type="alwaysShow"
-              data-trigger-value=""
-              data-activation-type="alwaysActivated"
-              data-activation-value=""
-              data-deactivation-type="neverDeactivate"
-              data-deactivation-value=""
-              data-form-name={formName}
-              data-height="593"
-              data-layout-iframe-id={`inline-${formId}`}
-              data-form-id={formId}
-              title={formName}
-              scrolling="no"
-            />
+            <div className="mt-4"><OwnerLeadForm formId={formId} formName={formName} /></div>
           </div>
 
           {/* Button - shown on mobile only, below form */}
