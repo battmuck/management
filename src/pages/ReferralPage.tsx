@@ -11,7 +11,7 @@ import heroImage from "@/assets/hero-maui.jpg";
 
 const credibilityStats = [
   { value: "4.95★", label: "Average Rating" },
-  { value: "26%", label: "Above Market Revenue" },
+  { value: "24%", label: "Above Market Revenue" },
   { value: "1 in 3", label: "Owners With 2+ Homes" },
   { value: "900+", label: "5-Star Reviews" },
 ];
@@ -68,8 +68,8 @@ const ownerBenefits = [
   },
   {
     icon: TrendingUp,
-    title: "26% Above Market Average",
-    description: "In 2025, our owners earned 26% higher revenue than the average Maui short-term rental.",
+    title: "24% Above Market Average",
+    description: "In 2026, our owners earned 24% higher revenue than the average Maui short-term rental.",
   },
   {
     icon: Shield,
@@ -136,7 +136,7 @@ const ReferralPage = () => {
             A Property Manager Worth Referring.
           </h1>
           <p className="text-lg text-primary-foreground/80 font-sans max-w-2xl mx-auto mb-8 leading-relaxed">
-            Transparent pricing with no hidden fees. 26% above-market revenue for your clients. Refer with confidence and <strong className="font-semibold text-primary-foreground">earn $1,200 per signed contract.</strong>
+            Transparent pricing with no hidden fees. 24% above-market revenue for your clients. Refer with confidence and <strong className="font-semibold text-primary-foreground">earn $1,200 per signed contract.</strong>
           </p>
           <Button size="lg" variant="secondary" onClick={scrollToForm} className="font-sans font-semibold text-base px-8">
             Partner with Us
