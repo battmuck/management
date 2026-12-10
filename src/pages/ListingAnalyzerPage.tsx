@@ -8,6 +8,7 @@ import TestimonialsSection from "@/components/TestimonialsSection";
 import Footer from "@/components/Footer";
 import { parseListingUrl } from "@/lib/listingAnalyzer/airbnbUrl";
 import { HVH_HELP } from "@/lib/listingAnalyzer/hvhHelp";
+import { SALES_PHONE, SALES_PHONE_TEL } from "@/config/contact";
 import { NEEDS_HELP_BELOW } from "@/lib/listingAnalyzer/score";
 import type {
   AnalysisResult,
@@ -159,11 +160,11 @@ const ListingAnalyzerPage = () => {
           </a>
           <div className="flex items-center gap-4">
             <a
-              href="tel:8087935372"
+              href={SALES_PHONE_TEL}
               className="hidden md:flex items-center gap-2 text-sm font-sans font-medium text-foreground/70 hover:text-foreground transition-colors"
             >
               <Phone className="w-4 h-4" />
-              808-793-5372
+              {SALES_PHONE}
             </a>
             <Button size="sm" className="font-sans font-medium" onClick={() => scrollTo(FORM_SECTION_ID)}>
               Get a Free Review
