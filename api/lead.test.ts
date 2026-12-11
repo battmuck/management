@@ -21,17 +21,19 @@ describe("POST /api/lead", () => {
   const calls: { url: string; init: RequestInit }[] = [];
   let existing = false;
   let existingPhone = "";
+  let phoneMatch = false;
   let existingFields: unknown[] = [];
   beforeEach(() => {
     calls.length = 0;
     existing = false;
     existingPhone = "";
     existingFields = [];
+    phoneMatch = false;
     process.env.GHL_API_TOKEN = "t"; process.env.GHL_LOCATION_ID = "loc";
     process.env.META_PIXEL_ID = "123"; process.env.META_CAPI_ACCESS_TOKEN = "m";
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
       calls.push({ url, init });
-      const json = url.includes("/duplicate") ? (existing ? { contact: { id: "old1" } } : {}) : url.endsWith("/contacts/old1") && init.method === "GET" ? { contact: { id: "old1", phone: existingPhone, customFields: existingFields } } : url.includes("/contacts/") && init.method === "POST" && !url.includes("/tags") && !url.includes("/notes") ? { contact: { id: "c1" } } : {};
+      const json = url.includes("/duplicate") ? ((existing && url.includes("email=")) || (phoneMatch && url.includes("number=")) ? { contact: { id: "old1" } } : {}) : url.endsWith("/contacts/old1") && init.method === "GET" ? { contact: { id: "old1", phone: existingPhone, customFields: existingFields } } : url.includes("/contacts/") && init.method === "POST" && !url.includes("/tags") && !url.includes("/notes") ? { contact: { id: "c1" } } : {};
       return new Response(JSON.stringify(json), { status: 200 });
     }));
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -43,18 +45,21 @@ describe("POST /api/lead", () => {
     expect(res.code).toBe(200);
     expect(calls.map((c) => c.url.replace(/\?.*/, ""))).toEqual([
       "https://services.leadconnectorhq.com/contacts/search/duplicate",
+      "https://services.leadconnectorhq.com/contacts/search/duplicate",
       "https://services.leadconnectorhq.com/contacts/",
       "https://services.leadconnectorhq.com/contacts/c1/tags",
       "https://services.leadconnectorhq.com/contacts/c1/tags",
       "https://graph.facebook.com/v21.0/123/events",
     ]);
-    expect(calls.map((c) => c.init.method)).toEqual(["GET", "POST", "DELETE", "POST", "POST"]);
-    const meta = JSON.parse(calls[4].init.body as string);
+    expect(calls.map((c) => c.init.method)).toEqual(["GET", "GET", "POST", "DELETE", "POST", "POST"]);
+    expect(calls[0].url).toContain("email=");
+    expect(calls[1].url).toContain("number=%2B18085550100");
+    const meta = JSON.parse(calls[5].init.body as string);
     expect(meta.data[0].event_id).toBe("evt-1");
     expect(meta.data[0].event_name).toBe("Lead");
     expect(meta.test_event_code).toBeUndefined();
-    expect(calls[2].init.body).toContain("lead-form-general");
     expect(calls[3].init.body).toContain("lead-form-general");
+    expect(calls[4].init.body).toContain("lead-form-general");
   });
 
   it("still succeeds when Meta fails, and fails clearly when GHL fails", async () => {
@@ -93,6 +98,28 @@ describe("POST /api/lead", () => {
     existingFields = [{ id: "BC1eEjuKOYx3Iy4dcVEc", value: "earlier note" }];
     expect((await run({ ...body, email: "hasphone@example.com" })).code).toBe(200);
     expect(calls.some((c) => c.init.method === "PUT")).toBe(false);
+  });
+
+  it("treats a phone match as an existing contact instead of failing on a duplicate phone", async () => {
+    phoneMatch = true;
+    existingPhone = "+18085550100";
+    expect((await run({ ...body, email: "new-address@example.com" })).code).toBe(200);
+    const urls = calls.map((c) => c.url.replace(/\?.*/, "").replace("https://services.leadconnectorhq.com", ""));
+    expect(urls).toContain("/contacts/old1/notes");
+    expect(urls).not.toContain("/contacts/");
+    expect(calls.find((c) => c.url.includes("/notes"))!.init.body).toContain("new-address@example.com");
+  });
+
+  it("still saves the lead when filling blank fields fails", async () => {
+    existing = true;
+    (fetch as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      if (init.method === "PUT") return new Response("dup phone", { status: 400 });
+      const json = url.includes("/duplicate") ? { contact: { id: "old1" } } : url.endsWith("/contacts/old1") ? { contact: { id: "old1" } } : {};
+      return new Response(JSON.stringify(json), { status: 200 });
+    });
+    expect((await run({ ...body, email: "putfails@example.com" })).code).toBe(200);
+    expect(calls.some((c) => c.url.endsWith("/tags") && c.init.method === "POST" && String(c.init.body).includes("lead-form-general"))).toBe(true);
   });
 
   it("rate limits repeat submits for one email from one IP, not from other IPs", async () => {

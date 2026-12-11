@@ -75,12 +75,14 @@ async function saveToGhl(lead: LeadInput, quiet = false) {
   // Never overwrite a contact we already have with unauthenticated form data.
   // Existing contacts keep their name, phone and consent; the submission is
   // recorded as a note and the workflows are re-triggered through tags.
-  const dup = await ghl(
-    `/contacts/search/duplicate?locationId=${encodeURIComponent(locationId)}&email=${encodeURIComponent(lead.email)}`,
-    { token, method: "GET" },
-  );
-  // If the lookup fails we throw (502 to the visitor) rather than risk creating a duplicate.
-  let contactId: string | undefined = dup?.contact?.id;
+  const lookup = (param: string) =>
+    ghl(`/contacts/search/duplicate?locationId=${encodeURIComponent(locationId)}&${param}`, { token, method: "GET" });
+  // Match by email, then by phone: GHL refuses to create a second contact with a phone it
+  // already has, so a remarketed owner using a different email would otherwise be lost.
+  // If a lookup fails we throw (502 to the visitor) rather than risk creating a duplicate.
+  let contactId: string | undefined = (await lookup(`email=${encodeURIComponent(lead.email)}`))?.contact?.id;
+  const phone = normalizePhone(lead.phone);
+  if (!contactId && phone) contactId = (await lookup(`number=${encodeURIComponent(phone)}`))?.contact?.id;
 
   if (contactId && quiet) return contactId; // over the cap: write nothing more for an existing contact
   if (contactId) {
@@ -88,7 +90,7 @@ async function saveToGhl(lead: LeadInput, quiet = false) {
       token,
       method: "POST",
       body: JSON.stringify({
-        body: `Website form (${lead.formName}) submitted again. Name given: ${lead.firstName} ${lead.lastName}. Phone given: ${lead.phone}. Message: ${lead.message || "(none)"}. SMS consent box checked: ${lead.smsConsent ? "yes" : "no"}.`,
+        body: `Website form (${lead.formName}) submitted again. Name given: ${lead.firstName} ${lead.lastName}. Email given: ${lead.email}. Phone given: ${lead.phone}. Message: ${lead.message || "(none)"}. SMS consent box checked: ${lead.smsConsent ? "yes" : "no"}.`,
       }),
     });
     await ghl(`/contacts/${contactId}/tags`, {
@@ -98,9 +100,14 @@ async function saveToGhl(lead: LeadInput, quiet = false) {
     });
     // Fill blanks only: an existing phone or message is never overwritten. Without this,
     // remarketed contacts with no phone on file showed a blank phone in the Slack alert.
-    const fill = await blankFields(token, contactId, lead);
-    if (Object.keys(fill).length) {
-      await ghl(`/contacts/${contactId}`, { token, method: "PUT", body: JSON.stringify(fill) });
+    // Best effort: the note above already holds everything, so this step must never lose the lead.
+    try {
+      const fill = await blankFields(token, contactId, lead);
+      if (Object.keys(fill).length) {
+        await ghl(`/contacts/${contactId}`, { token, method: "PUT", body: JSON.stringify(fill) });
+      }
+    } catch (err) {
+      console.error("lead: filling blank fields failed (lead still saved)", err);
     }
   } else {
     const tags = [OWNER_TAG];
