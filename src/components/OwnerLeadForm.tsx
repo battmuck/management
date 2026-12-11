@@ -29,8 +29,8 @@ const OwnerLeadForm = ({ formId, formName }: Props) => {
     setStatus("sending");
     setError("");
     try {
-      // The property goes into the existing GHL message field, so no GHL changes are needed.
-      const message = property.trim() ? `Property: ${property.trim()}` : "";
+      // Property address or message goes into the existing GHL message field, so no GHL changes are needed.
+      const message = property.trim();
       await submitLead({ values: { ...values, message }, formId, formName, elapsedMs: Date.now() - shownAt.current });
       setStatus("done");
     } catch (err) {
@@ -76,8 +76,9 @@ const OwnerLeadForm = ({ formId, formName }: Props) => {
           value={values.phone} onChange={(e) => set("phone", e.target.value)} />
       </label>
       <label className="block text-sm font-sans font-medium text-foreground">
-        Property <span className="font-normal text-muted-foreground">(complex or address, optional)</span>
-        <input className={`${inputClass} mt-1`} autoComplete="street-address" placeholder="e.g. Kihei Kai Nani 131"
+        Property Address or Message <span className="font-normal text-muted-foreground">(optional)</span>
+        <textarea className={`${inputClass} mt-1 resize-none`} rows={2} maxLength={2000} autoComplete="off"
+          placeholder="e.g. Kihei Kai Nani 131, or a question for our team"
           value={property} onChange={(e) => setProperty(e.target.value)} />
       </label>
 
