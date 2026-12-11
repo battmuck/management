@@ -105,7 +105,7 @@ const OwnerLeadForm = ({ formId, formName }: Props) => {
 
       <div>
         <Button type="submit" size="lg" className="w-full font-semibold" disabled={status === "sending"}>
-          {status === "sending" ? "Sending..." : "Get My Free Estimate →"}
+          {status === "sending" ? "Sending..." : "Connect with Us"}
         </Button>
         <p className="mt-3 text-center text-xs font-sans text-muted-foreground">{RESPONSE_PROMISE}</p>
       </div>

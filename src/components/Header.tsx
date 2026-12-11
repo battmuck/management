@@ -13,7 +13,7 @@ const Header = () => {
           />
         </a>
         <Button variant="default" size="sm" className="font-sans font-medium">
-          Get Free Evaluation
+          Connect with Us
         </Button>
       </div>
     </header>
