@@ -84,7 +84,8 @@ async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
   const contactId: string | undefined = upserted?.contact?.id;
   if (!contactId) throw new Error("GHL returned no contact id");
 
-  // Cap workflow re-triggers per contact too, since one contact can be reached by many emails or phones.
+  // Over a cap the lead is still saved (a real lead is never dropped), but workflows and Meta are skipped.
+  // Capped per contact too, since one contact can be reached by many emails or phones.
   const quiet = rateLimited(`c:${contactId}`, Date.now(), 10);
   if (quiet) return { contactId, quiet };
 
