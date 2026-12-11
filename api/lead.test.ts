@@ -20,14 +20,18 @@ function run(b: unknown, method = "POST") {
 describe("POST /api/lead", () => {
   const calls: { url: string; init: RequestInit }[] = [];
   let existing = false;
+  let existingPhone = "";
+  let existingFields: unknown[] = [];
   beforeEach(() => {
     calls.length = 0;
     existing = false;
+    existingPhone = "";
+    existingFields = [];
     process.env.GHL_API_TOKEN = "t"; process.env.GHL_LOCATION_ID = "loc";
     process.env.META_PIXEL_ID = "123"; process.env.META_CAPI_ACCESS_TOKEN = "m";
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
       calls.push({ url, init });
-      const json = url.includes("/duplicate") ? (existing ? { contact: { id: "old1" } } : {}) : url.includes("/contacts/") && init.method === "POST" && !url.includes("/tags") && !url.includes("/notes") ? { contact: { id: "c1" } } : {};
+      const json = url.includes("/duplicate") ? (existing ? { contact: { id: "old1" } } : {}) : url.endsWith("/contacts/old1") && init.method === "GET" ? { contact: { id: "old1", phone: existingPhone, customFields: existingFields } } : url.includes("/contacts/") && init.method === "POST" && !url.includes("/tags") && !url.includes("/notes") ? { contact: { id: "c1" } } : {};
       return new Response(JSON.stringify(json), { status: 200 });
     }));
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -68,6 +72,27 @@ describe("POST /api/lead", () => {
     expect(urls).toContain("/contacts/old1/notes");
     expect(urls).not.toContain("/contacts/");
     expect(urls).not.toContain("/contacts/upsert");
+  });
+
+  it("fills a blank phone and message on an existing contact before re-adding the alert tag", async () => {
+    existing = true;
+    expect((await run({ ...body, email: "nophone@example.com" })).code).toBe(200);
+    const put = calls.find((c) => c.init.method === "PUT");
+    expect(put?.url).toBe("https://services.leadconnectorhq.com/contacts/old1");
+    expect(JSON.parse(put!.init.body as string)).toEqual({
+      phone: "+18085550100",
+      customFields: [{ id: "BC1eEjuKOYx3Iy4dcVEc", field_value: "hi" }],
+    });
+    const lastTag = Math.max(...calls.map((c, i) => (c.url.endsWith("/tags") && c.init.method === "POST" ? i : -1)));
+    expect(calls.indexOf(put!)).toBeLessThan(lastTag);
+  });
+
+  it("never overwrites an existing contact's phone or message", async () => {
+    existing = true;
+    existingPhone = "+18085559999";
+    existingFields = [{ id: "BC1eEjuKOYx3Iy4dcVEc", value: "earlier note" }];
+    expect((await run({ ...body, email: "hasphone@example.com" })).code).toBe(200);
+    expect(calls.some((c) => c.init.method === "PUT")).toBe(false);
   });
 
   it("rate limits repeat submits for one email from one IP, not from other IPs", async () => {
