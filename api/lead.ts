@@ -54,81 +54,46 @@ export function rateLimited(key: string, now = Date.now(), max = 5, windowMs = 1
   return recent.length > max;
 }
 
-/** The phone and message to set on an existing contact, only where it has none. */
-async function blankFields(token: string, contactId: string, lead: LeadInput) {
-  const existing = (await ghl(`/contacts/${contactId}`, { token, method: "GET" }))?.contact || {};
-  const fill: Record<string, unknown> = {};
-  const phone = normalizePhone(lead.phone);
-  if (!String(existing.phone || "").trim() && phone) fill.phone = phone;
-  const fields: { id?: string; value?: unknown }[] = Array.isArray(existing.customFields) ? existing.customFields : [];
-  const msg = fields.find((f) => f.id === MESSAGE_FIELD_ID)?.value;
-  if (lead.message && !String(msg ?? "").trim()) {
-    fill.customFields = [{ id: MESSAGE_FIELD_ID, field_value: lead.message }];
-  }
-  return fill;
-}
-
-async function saveToGhl(lead: LeadInput, quiet = false) {
+/**
+ * One "create or update" call: GHL matches the contact by email or phone using the
+ * location's own duplicate settings, so we never create duplicates or fail on them.
+ * The latest form submission updates the contact (standard CRM behaviour).
+ * Returns the contact id and whether it is over the per-contact workflow cap.
+ */
+async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
   const token = env("GHL_API_TOKEN");
   const locationId = env("GHL_LOCATION_ID");
 
-  // Never overwrite a contact we already have with unauthenticated form data.
-  // Existing contacts keep their name, phone and consent; the submission is
-  // recorded as a note and the workflows are re-triggered through tags.
-  const dup = await ghl(
-    `/contacts/search/duplicate?locationId=${encodeURIComponent(locationId)}&email=${encodeURIComponent(lead.email)}`,
-    { token, method: "GET" },
-  );
-  // If the lookup fails we throw (502 to the visitor) rather than risk creating a duplicate.
-  let contactId: string | undefined = dup?.contact?.id;
-
-  if (contactId && quiet) return contactId; // over the cap: write nothing more for an existing contact
-  if (contactId) {
-    await ghl(`/contacts/${contactId}/notes`, {
-      token,
-      method: "POST",
-      body: JSON.stringify({
-        body: `Website form (${lead.formName}) submitted again. Name given: ${lead.firstName} ${lead.lastName}. Phone given: ${lead.phone}. Message: ${lead.message || "(none)"}. SMS consent box checked: ${lead.smsConsent ? "yes" : "no"}.`,
-      }),
-    });
-    await ghl(`/contacts/${contactId}/tags`, {
-      token,
-      method: "POST",
-      body: JSON.stringify({ tags: [OWNER_TAG] }),
-    });
-    // Fill blanks only: an existing phone or message is never overwritten. Without this,
-    // remarketed contacts with no phone on file showed a blank phone in the Slack alert.
-    const fill = await blankFields(token, contactId, lead);
-    if (Object.keys(fill).length) {
-      await ghl(`/contacts/${contactId}`, { token, method: "PUT", body: JSON.stringify(fill) });
-    }
-  } else {
-    const tags = [OWNER_TAG];
-    if (lead.smsConsent) tags.push("sms consent");
-    const created = await ghl("/contacts/", {
-      token,
-      method: "POST",
-      body: JSON.stringify({
-        locationId,
-        firstName: lead.firstName,
-        lastName: lead.lastName,
-        email: lead.email,
-        phone: normalizePhone(lead.phone),
-        source: lead.formName,
-        tags,
-        customFields: lead.message ? [{ id: MESSAGE_FIELD_ID, field_value: lead.message }] : [],
-      }),
-    });
-    contactId = created?.contact?.id;
-  }
+  const upserted = await ghl("/contacts/upsert", {
+    token,
+    method: "POST",
+    body: JSON.stringify({
+      locationId,
+      firstName: lead.firstName,
+      lastName: lead.lastName,
+      email: lead.email,
+      phone: normalizePhone(lead.phone),
+      source: lead.formName,
+      // Only send the message when there is one, so an empty box never clears an earlier message.
+      ...(lead.message ? { customFields: [{ id: MESSAGE_FIELD_ID, field_value: lead.message }] } : {}),
+    }),
+  });
+  const contactId: string | undefined = upserted?.contact?.id;
   if (!contactId) throw new Error("GHL returned no contact id");
 
-  if (quiet) return contactId;
+  // Cap workflow re-triggers per contact too, since one contact can be reached by many emails or phones.
+  const quiet = rateLimited(`c:${contactId}`, Date.now(), 10) || quietEmail;
+  if (quiet) return { contactId, quiet };
 
   const submitTag = SUBMIT_TAGS[lead.formId];
   if (!submitTag) throw new Error(`No submit tag for form ${lead.formId}`);
 
-  // Remove then re-add so the "tag added" workflows run on every submission.
+  // Tags are added (never replaced), so existing tags on the contact stay.
+  const tags = [OWNER_TAG];
+  if (lead.smsConsent) tags.push("sms consent");
+  await ghl(`/contacts/${contactId}/tags`, { token, method: "POST", body: JSON.stringify({ tags }) });
+
+  // Remove then re-add so the "tag added" workflows (Slack alert, emails) run on every submission.
   await ghl(`/contacts/${contactId}/tags`, {
     token,
     method: "DELETE",
@@ -139,7 +104,33 @@ async function saveToGhl(lead: LeadInput, quiet = false) {
     method: "POST",
     body: JSON.stringify({ tags: [submitTag] }),
   });
-  return contactId;
+  return { contactId, quiet };
+}
+
+/** Slack treats & < > as markup; escape them so form text can't ping channels or fake links. */
+function slackEscape(v: string): string {
+  return v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** Backup when GHL fails: post the whole lead to Slack so a person always sees it. */
+async function sendSlackFallback(lead: LeadInput, reason: string) {
+  const url = env("SLACK_LEAD_FALLBACK_URL");
+  const lines = [
+    `*Website lead could not be saved to GHL. Please add it by hand.*`,
+    `Form: ${lead.formName}`,
+    `Name: ${lead.firstName} ${lead.lastName}`,
+    `Phone: ${lead.phone}`,
+    `Email: ${lead.email}`,
+    `Property or message: ${lead.message || "(none)"}`,
+    `SMS consent box checked: ${lead.smsConsent ? "yes" : "no"}`,
+    `GHL error: ${reason.slice(0, 200)}`,
+  ].map(slackEscape);
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: lines.join("\n") }),
+  });
+  if (!res.ok) throw new Error(`Slack fallback ${res.status}`);
 }
 
 /** Vercel sets these itself; the client can't forge them (unlike the first x-forwarded-for entry). */
@@ -204,15 +195,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Looser per-email cap across all IPs. Anyone can fill it for someone else's address,
   // so going over it never rejects: the lead is still saved, but workflows, Slack and
   // Meta are not triggered again.
-  const quiet = rateLimited(`e:${result.lead.email}`, Date.now(), 10);
+  const quietEmail = rateLimited(`e:${result.lead.email}`, Date.now(), 10);
 
-  // The lead matters most: save it first. Meta failing must never lose a lead.
-  let contactId: string | undefined;
+  // The lead matters most. If GHL fails for any reason, the lead goes to Slack instead
+  // and the visitor still sees success. Only when both fail do we show an error.
+  let quiet = quietEmail;
   try {
-    contactId = await saveToGhl(result.lead, quiet);
+    quiet = (await saveToGhl(result.lead, quietEmail)).quiet;
   } catch (err) {
     console.error("lead: GHL save failed", err);
-    return res.status(502).json({ ok: false, error: "We couldn't send that. Please call us at 808-495-0907." });
+    try {
+      await sendSlackFallback(result.lead, err instanceof Error ? err.message : String(err));
+    } catch (slackErr) {
+      console.error("lead: Slack fallback failed too", slackErr);
+      return res.status(502).json({ ok: false, error: "We couldn't send that. Please call us at 808-495-0907." });
+    }
   }
   if (quiet) return res.status(200).json({ ok: true });
   try {
