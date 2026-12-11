@@ -61,6 +61,9 @@ export function rateLimited(key: string, now = Date.now(), max = 5, windowMs = 1
  * Returns the contact id and whether it is over the per-contact workflow cap.
  */
 async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
+  // Over the per-email cap: write nothing at all, so repeat abuse can't keep changing a contact.
+  if (quietEmail) return { contactId: undefined, quiet: true };
+
   const token = env("GHL_API_TOKEN");
   const locationId = env("GHL_LOCATION_ID");
 
@@ -82,7 +85,7 @@ async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
   if (!contactId) throw new Error("GHL returned no contact id");
 
   // Cap workflow re-triggers per contact too, since one contact can be reached by many emails or phones.
-  const quiet = rateLimited(`c:${contactId}`, Date.now(), 10) || quietEmail;
+  const quiet = rateLimited(`c:${contactId}`, Date.now(), 10);
   if (quiet) return { contactId, quiet };
 
   const submitTag = SUBMIT_TAGS[lead.formId];
