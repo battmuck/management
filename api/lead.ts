@@ -91,7 +91,8 @@ async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
 
   // Tags are added (never replaced), so existing tags on the contact stay.
   const tags = [OWNER_TAG];
-  if (lead.smsConsent) tags.push("sms consent");
+  // Consent is only recorded on contacts this form created; an existing contact's consent is left as is.
+  if (lead.smsConsent && upserted?.new === true) tags.push("sms consent");
   await ghl(`/contacts/${contactId}/tags`, { token, method: "POST", body: JSON.stringify({ tags }) });
 
   // Remove then re-add so the "tag added" workflows (Slack alert, emails) run on every submission.

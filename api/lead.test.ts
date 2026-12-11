@@ -26,7 +26,7 @@ describe("POST /api/lead", () => {
     calls.push({ url, init });
     if (url.endsWith("/contacts/upsert")) {
       const email = JSON.parse(init.body as string).email;
-      return ok({ new: false, contact: { id: upsertId ?? `id-${email}` } });
+      return ok({ new: !email.startsWith("old"), contact: { id: upsertId ?? `id-${email}` } });
     }
     return ok({});
   };
@@ -75,6 +75,11 @@ describe("POST /api/lead", () => {
 
   it("does not add the sms consent tag when the box is unchecked", async () => {
     await run({ ...body, email: "noconsent@example.com", smsConsent: false });
+    expect(JSON.parse(calls[1].init.body as string).tags).toEqual(["owner lead"]);
+  });
+
+  it("never adds the sms consent tag to a contact that already existed", async () => {
+    await run({ ...body, email: "old-owner@example.com", smsConsent: true });
     expect(JSON.parse(calls[1].init.body as string).tags).toEqual(["owner lead"]);
   });
 
