@@ -124,7 +124,7 @@ describe("POST /api/lead", () => {
     for (let i = 0; i < 10; i++) await run({ ...body, email: "many@example.com" });
     calls.length = 0;
     expect((await run({ ...body, email: "many@example.com" })).code).toBe(200);
-    expect(calls.length).toBe(0); // no GHL writes, no tags, no Meta
+    expect(calls.map((c) => c.url)).toEqual(["https://services.leadconnectorhq.com/contacts/upsert"]); // lead saved, no tags, no Meta
     const res = { code: 0, json: undefined as unknown, setHeader: vi.fn(), status(c: number) { this.code = c; return { json: (j: unknown) => { res.json = j; } }; } };
     for (let i = 0; i < 7; i++) await handler({ method: "POST", body: { ...body, email: `f${i}@example.com` }, headers: { "x-real-ip": "7.7.7.7", "x-forwarded-for": `1.1.1.${i}` } }, res);
     expect(res.code).toBe(429);
