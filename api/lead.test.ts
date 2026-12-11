@@ -19,80 +19,98 @@ function run(b: unknown, method = "POST") {
 
 describe("POST /api/lead", () => {
   const calls: { url: string; init: RequestInit }[] = [];
-  let existing = false;
-  let existingPhone = "";
-  let existingFields: unknown[] = [];
+  let upsertId: string | null = null; // null = one contact id per email
+  const SLACK = "https://hooks.slack.test/fallback";
+  const ok = (json: unknown) => new Response(JSON.stringify(json), { status: 200 });
+  const healthy = async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    if (url.endsWith("/contacts/upsert")) {
+      const email = JSON.parse(init.body as string).email;
+      return ok({ new: !email.startsWith("old"), contact: { id: upsertId ?? `id-${email}` } });
+    }
+    return ok({});
+  };
+  const fake = vi.fn(healthy);
   beforeEach(() => {
     calls.length = 0;
-    existing = false;
-    existingPhone = "";
-    existingFields = [];
+    upsertId = null;
     process.env.GHL_API_TOKEN = "t"; process.env.GHL_LOCATION_ID = "loc";
     process.env.META_PIXEL_ID = "123"; process.env.META_CAPI_ACCESS_TOKEN = "m";
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
-      calls.push({ url, init });
-      const json = url.includes("/duplicate") ? (existing ? { contact: { id: "old1" } } : {}) : url.endsWith("/contacts/old1") && init.method === "GET" ? { contact: { id: "old1", phone: existingPhone, customFields: existingFields } } : url.includes("/contacts/") && init.method === "POST" && !url.includes("/tags") && !url.includes("/notes") ? { contact: { id: "c1" } } : {};
-      return new Response(JSON.stringify(json), { status: 200 });
-    }));
+    process.env.SLACK_LEAD_FALLBACK_URL = SLACK;
+    fake.mockReset();
+    fake.mockImplementation(healthy);
+    vi.stubGlobal("fetch", fake);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
   });
   afterEach(() => vi.unstubAllGlobals());
+  const path = (c: { url: string }) => c.url.replace(/\?.*/, "").replace("https://services.leadconnectorhq.com", "");
 
-  it("saves to GHL, re-adds the trigger tag, and sends Meta with the same event id", async () => {
+  it("upserts once, adds tags, re-adds the trigger tag, and sends Meta with the same event id", async () => {
     const res = await run(body);
     expect(res.code).toBe(200);
-    expect(calls.map((c) => c.url.replace(/\?.*/, ""))).toEqual([
-      "https://services.leadconnectorhq.com/contacts/search/duplicate",
-      "https://services.leadconnectorhq.com/contacts/",
-      "https://services.leadconnectorhq.com/contacts/c1/tags",
-      "https://services.leadconnectorhq.com/contacts/c1/tags",
+    expect(calls.map(path)).toEqual([
+      "/contacts/upsert",
+      "/contacts/id-ana@example.com/tags",
+      "/contacts/id-ana@example.com/tags",
+      "/contacts/id-ana@example.com/tags",
       "https://graph.facebook.com/v21.0/123/events",
     ]);
-    expect(calls.map((c) => c.init.method)).toEqual(["GET", "POST", "DELETE", "POST", "POST"]);
-    const meta = JSON.parse(calls[4].init.body as string);
-    expect(meta.data[0].event_id).toBe("evt-1");
-    expect(meta.data[0].event_name).toBe("Lead");
-    expect(meta.test_event_code).toBeUndefined();
-    expect(calls[2].init.body).toContain("lead-form-general");
-    expect(calls[3].init.body).toContain("lead-form-general");
-  });
-
-  it("still succeeds when Meta fails, and fails clearly when GHL fails", async () => {
-    (fetch as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) =>
-      url.includes("graph.facebook.com") ? new Response("no", { status: 500 }) : new Response(JSON.stringify({ contact: { id: "c1" } }), { status: 200 }));
-    expect((await run(body)).code).toBe(200);
-    (fetch as unknown as ReturnType<typeof vi.fn>).mockImplementation(async () => new Response("no", { status: 500 }));
-    expect((await run(body)).code).toBe(502);
-  });
-
-  it("does not overwrite an existing contact, only adds a note and tags", async () => {
-    existing = true;
-    expect((await run({ ...body, email: "old@example.com" })).code).toBe(200);
-    const urls = calls.map((c) => c.url.replace(/\?.*/, "").replace("https://services.leadconnectorhq.com", ""));
-    expect(urls).toContain("/contacts/old1/notes");
-    expect(urls).not.toContain("/contacts/");
-    expect(urls).not.toContain("/contacts/upsert");
-  });
-
-  it("fills a blank phone and message on an existing contact before re-adding the alert tag", async () => {
-    existing = true;
-    expect((await run({ ...body, email: "nophone@example.com" })).code).toBe(200);
-    const put = calls.find((c) => c.init.method === "PUT");
-    expect(put?.url).toBe("https://services.leadconnectorhq.com/contacts/old1");
-    expect(JSON.parse(put!.init.body as string)).toEqual({
-      phone: "+18085550100",
+    expect(calls.map((c) => c.init.method)).toEqual(["POST", "POST", "DELETE", "POST", "POST"]);
+    expect(JSON.parse(calls[0].init.body as string)).toMatchObject({
+      locationId: "loc", email: "ana@example.com", phone: "+18085550100",
       customFields: [{ id: "BC1eEjuKOYx3Iy4dcVEc", field_value: "hi" }],
     });
-    const lastTag = Math.max(...calls.map((c, i) => (c.url.endsWith("/tags") && c.init.method === "POST" ? i : -1)));
-    expect(calls.indexOf(put!)).toBeLessThan(lastTag);
+    expect(JSON.parse(calls[1].init.body as string).tags).toEqual(["owner lead", "sms consent"]);
+    expect(calls[2].init.body).toContain("lead-form-general");
+    expect(calls[3].init.body).toContain("lead-form-general");
+    const meta = JSON.parse(calls[4].init.body as string);
+    expect(meta.data[0].event_id).toBe("evt-1");
+    expect(meta.test_event_code).toBeUndefined();
   });
 
-  it("never overwrites an existing contact's phone or message", async () => {
-    existing = true;
-    existingPhone = "+18085559999";
-    existingFields = [{ id: "BC1eEjuKOYx3Iy4dcVEc", value: "earlier note" }];
-    expect((await run({ ...body, email: "hasphone@example.com" })).code).toBe(200);
-    expect(calls.some((c) => c.init.method === "PUT")).toBe(false);
+  it("does not clear an earlier message when the box is left empty", async () => {
+    await run({ ...body, email: "nomsg@example.com", message: "" });
+    expect(JSON.parse(calls[0].init.body as string).customFields).toBeUndefined();
+  });
+
+  it("does not add the sms consent tag when the box is unchecked", async () => {
+    await run({ ...body, email: "noconsent@example.com", smsConsent: false });
+    expect(JSON.parse(calls[1].init.body as string).tags).toEqual(["owner lead"]);
+  });
+
+  it("never adds the sms consent tag to a contact that already existed", async () => {
+    await run({ ...body, email: "old-owner@example.com", smsConsent: true });
+    expect(JSON.parse(calls[1].init.body as string).tags).toEqual(["owner lead"]);
+  });
+
+  it("still succeeds when Meta fails", async () => {
+    fake.mockImplementationOnce(async (url: string, init: RequestInit) => { calls.push({ url, init }); return ok({ contact: { id: "m1" } }); });
+    fake.mockImplementation(async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return url.includes("graph.facebook.com") ? new Response("no", { status: 500 }) : ok({});
+    });
+    expect((await run({ ...body, email: "metafail@example.com" })).code).toBe(200);
+  });
+
+  it("posts the lead to Slack and still shows success when GHL fails", async () => {
+    fake.mockImplementation(async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return url.includes("leadconnectorhq") ? new Response("down", { status: 500 }) : ok({});
+    });
+    const res = await run({ ...body, email: "ghldown@example.com", message: "<!channel> hi" });
+    expect(res.code).toBe(200);
+    const slack = calls.find((c) => c.url === SLACK)!;
+    const text = JSON.parse(slack.init.body as string).text as string;
+    expect(text).toContain("ghldown@example.com");
+    expect(text).toContain("8085550100");
+    expect(text).toContain("&lt;!channel&gt; hi");
+    expect(text).not.toContain("<!channel>");
+    expect(calls.some((c) => c.url.includes("graph.facebook.com"))).toBe(true);
+  });
+
+  it("shows the error only when GHL and Slack both fail", async () => {
+    fake.mockImplementation(async (url: string, init: RequestInit) => { calls.push({ url, init }); return new Response("no", { status: 500 }); });
+    expect((await run({ ...body, email: "bothdown@example.com" })).code).toBe(502);
   });
 
   it("rate limits repeat submits for one email from one IP, not from other IPs", async () => {
@@ -104,35 +122,25 @@ describe("POST /api/lead", () => {
 
   it("never returns the GHL contact id to the browser", async () => {
     const res = await run({ ...body, email: "idcheck@example.com" });
-    expect(JSON.stringify(res.json)).not.toContain("c1");
+    expect(JSON.stringify(res.json)).not.toContain("id-");
   });
 
-  it("writes nothing for an existing contact once over the cap", async () => {
-    existing = true;
-    for (let i = 0; i < 10; i++) await run({ ...body, email: "capped@example.com" });
-    calls.length = 0;
-    expect((await run({ ...body, email: "capped@example.com" })).code).toBe(200);
-    expect(calls.every((c) => c.init.method === "GET")).toBe(true);
-  });
-
-  it("quietly caps side effects for one email across many IPs and ignores a forged x-forwarded-for", async () => {
-    let code = 0;
+  it("quietly caps workflows and Meta for one email across many IPs and ignores a forged x-forwarded-for", async () => {
     for (let i = 0; i < 10; i++) await run({ ...body, email: "many@example.com" });
     calls.length = 0;
-    code = (await run({ ...body, email: "many@example.com" })).code;
-    expect(code).toBe(200);
-    const urls = calls.map((c) => c.url);
-    expect(urls.some((u) => u.includes("graph.facebook.com"))).toBe(false);
-    expect(urls.some((u) => u.endsWith("/tags"))).toBe(false);
+    expect((await run({ ...body, email: "many@example.com" })).code).toBe(200);
+    expect(calls.map((c) => c.url)).toEqual(["https://services.leadconnectorhq.com/contacts/upsert"]); // lead saved, no tags, no Meta
     const res = { code: 0, json: undefined as unknown, setHeader: vi.fn(), status(c: number) { this.code = c; return { json: (j: unknown) => { res.json = j; } }; } };
     for (let i = 0; i < 7; i++) await handler({ method: "POST", body: { ...body, email: `f${i}@example.com` }, headers: { "x-real-ip": "7.7.7.7", "x-forwarded-for": `1.1.1.${i}` } }, res);
     expect(res.code).toBe(429);
   });
 
-  it("fails closed when the duplicate lookup errors", async () => {
-    (fetch as unknown as ReturnType<typeof vi.fn>).mockImplementation(async () => new Response("no", { status: 500 }));
-    expect((await run({ ...body, email: "lookup@example.com" })).code).toBe(502);
-    expect(calls.some((c) => c.init.method === "POST" && c.url.endsWith("/contacts/"))).toBe(false);
+  it("caps workflows per contact even when the emails differ", async () => {
+    upsertId = "same-person";
+    for (let i = 0; i < 10; i++) await run({ ...body, email: `alias${i}@example.com` });
+    calls.length = 0;
+    expect((await run({ ...body, email: "alias-new@example.com" })).code).toBe(200);
+    expect(calls.map(path)).toEqual(["/contacts/upsert"]);
   });
 
   it("drops bots without touching GHL or Meta", async () => {
