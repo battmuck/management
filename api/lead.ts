@@ -54,6 +54,20 @@ export function rateLimited(key: string, now = Date.now(), max = 5, windowMs = 1
   return recent.length > max;
 }
 
+/** The phone and message to set on an existing contact, only where it has none. */
+async function blankFields(token: string, contactId: string, lead: LeadInput) {
+  const existing = (await ghl(`/contacts/${contactId}`, { token, method: "GET" }))?.contact || {};
+  const fill: Record<string, unknown> = {};
+  const phone = normalizePhone(lead.phone);
+  if (!String(existing.phone || "").trim() && phone) fill.phone = phone;
+  const fields: { id?: string; value?: unknown }[] = Array.isArray(existing.customFields) ? existing.customFields : [];
+  const msg = fields.find((f) => f.id === MESSAGE_FIELD_ID)?.value;
+  if (lead.message && !String(msg ?? "").trim()) {
+    fill.customFields = [{ id: MESSAGE_FIELD_ID, field_value: lead.message }];
+  }
+  return fill;
+}
+
 async function saveToGhl(lead: LeadInput, quiet = false) {
   const token = env("GHL_API_TOKEN");
   const locationId = env("GHL_LOCATION_ID");
@@ -82,6 +96,12 @@ async function saveToGhl(lead: LeadInput, quiet = false) {
       method: "POST",
       body: JSON.stringify({ tags: [OWNER_TAG] }),
     });
+    // Fill blanks only: an existing phone or message is never overwritten. Without this,
+    // remarketed contacts with no phone on file showed a blank phone in the Slack alert.
+    const fill = await blankFields(token, contactId, lead);
+    if (Object.keys(fill).length) {
+      await ghl(`/contacts/${contactId}`, { token, method: "PUT", body: JSON.stringify(fill) });
+    }
   } else {
     const tags = [OWNER_TAG];
     if (lead.smsConsent) tags.push("sms consent");
