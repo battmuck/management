@@ -164,8 +164,7 @@ const ManagementPage = () => {
               className="font-sans font-medium"
               onClick={() => scrollTo("contact-form")}
             >
-              <span className="sm:hidden">Free Estimate</span>
-              <span className="hidden sm:inline">Get Free Estimate</span>
+              Connect with Us
             </Button>
           </div>
         </div>
@@ -289,7 +288,7 @@ const ManagementPage = () => {
                     onClick={() => scrollTo("contact-form")}
                     className="font-sans font-semibold tracking-widest text-sm uppercase rounded-full px-10 py-6"
                   >
-                    Get a Free Revenue Estimate
+                    Connect with Us
                   </Button>
                   <a
                     href={SALES_PHONE_TEL}
@@ -412,7 +411,7 @@ const ManagementPage = () => {
                 className="font-sans font-semibold px-10"
                 onClick={() => scrollTo("contact-form")}
               >
-                Get My Free Estimate →
+                Connect with Us
               </Button>
             </div>
           </div>

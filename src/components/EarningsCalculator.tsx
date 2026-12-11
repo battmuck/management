@@ -311,7 +311,7 @@ export default function EarningsCalculator({ heading }: EarningsCalculatorProps 
                   href="#hero"
                   className="inline-flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground font-sans font-semibold text-sm px-7 py-4 rounded-xl transition-colors duration-150"
                 >
-                  Get Your Free Estimate
+                  Connect with Us
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M17 8l4 4m0 0l-4 4m4-4H3" />
                   </svg>
