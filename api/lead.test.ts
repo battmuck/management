@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import handler from "./lead";
+import handler, { ownerWorkflowWait } from "./lead";
 
 const body = {
   firstName: "Ana", lastName: "Kai", phone: "8085550100", email: "ana@example.com", message: "hi",
@@ -41,26 +41,29 @@ describe("POST /api/lead", () => {
     fake.mockImplementation(healthy);
     vi.stubGlobal("fetch", fake);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
+    ownerWorkflowWait.pollMs = 1;
+    ownerWorkflowWait.maxMs = 0;
   });
   afterEach(() => vi.unstubAllGlobals());
   const path = (c: { url: string }) => c.url.replace(/\?.*/, "").replace("https://services.leadconnectorhq.com", "");
   const tagsCall = () => calls.find((c) => path(c).endsWith("/tags"))!;
 
-  it("upserts, notes the inquiry, creates the opportunity, re-adds the inquiry tag, and sends Meta", async () => {
+  it("upserts, notes the inquiry, tags, makes Josh's task, then the opportunity, and sends Meta", async () => {
     const res = await run(body);
     expect(res.code).toBe(200);
     expect(calls.map(path)).toEqual([
       "/contacts/upsert",
       "/contacts/id-ana@example.com/notes",
       "/contacts/id-ana@example.com/notes",
+      "/contacts/id-ana@example.com/tags",
+      "/contacts/id-ana@example.com/tags",
+      "/contacts/id-ana@example.com/tags",
+      "/contacts/id-ana@example.com/tasks",
       "/opportunities/search",
       "/opportunities/",
-      "/contacts/id-ana@example.com/tags",
-      "/contacts/id-ana@example.com/tags",
-      "/contacts/id-ana@example.com/tags",
       "https://graph.facebook.com/v21.0/123/events",
     ]);
-    expect(calls.map((c) => c.init.method)).toEqual(["POST", "GET", "POST", "GET", "POST", "POST", "DELETE", "POST", "POST"]);
+    expect(calls.map((c) => c.init.method)).toEqual(["POST", "GET", "POST", "POST", "DELETE", "POST", "POST", "GET", "POST", "POST"]);
     expect(JSON.parse(calls[0].init.body as string)).toMatchObject({
       locationId: "loc", email: "ana@example.com", phone: "+18085550100",
       customFields: [{ id: "BC1eEjuKOYx3Iy4dcVEc", field_value: "hi" }],
@@ -69,17 +72,21 @@ describe("POST /api/lead", () => {
     expect(note).toContain("Website inquiry (Property Management - General)");
     expect(note).toContain("Property or message: hi");
     expect(note).not.toContain("repeat");
-    expect(calls[3].url).toContain("contact_id=id-ana%40example.com");
-    expect(calls[3].url).toContain("pipeline_id=S6xaPv3uaaVYb11Er3XN");
-    expect(JSON.parse(calls[4].init.body as string)).toMatchObject({
+    expect(JSON.parse(calls[3].init.body as string).tags).toEqual(["owner lead", "sms consent"]);
+    expect(JSON.parse(calls[4].init.body as string).tags).toEqual(["inbound-inquiry"]);
+    expect(JSON.parse(calls[5].init.body as string).tags).toEqual(["inbound-inquiry"]);
+    const task = JSON.parse(calls[6].init.body as string);
+    expect(task).toMatchObject({ title: "Call new owner inquiry: Ana Kai", completed: false, assignedTo: "IW3NKWYf2sNQLir9n1YH" });
+    expect(task.body).toContain("Property or message: hi");
+    expect(Number.isNaN(Date.parse(task.dueDate))).toBe(false);
+    expect(calls[7].url).toContain("contact_id=id-ana%40example.com");
+    expect(calls[7].url).toContain("pipeline_id=S6xaPv3uaaVYb11Er3XN");
+    expect(JSON.parse(calls[8].init.body as string)).toMatchObject({
       contactId: "id-ana@example.com", pipelineId: "S6xaPv3uaaVYb11Er3XN",
       pipelineStageId: "3a19c563-0cac-4b0f-b8c6-8b10f52179c6", status: "open",
       assignedTo: "IW3NKWYf2sNQLir9n1YH", name: "Ana Kai", source: "Property Management - General",
     });
-    expect(JSON.parse(calls[5].init.body as string).tags).toEqual(["owner lead", "sms consent"]);
-    expect(JSON.parse(calls[6].init.body as string).tags).toEqual(["inbound-inquiry"]);
-    expect(JSON.parse(calls[7].init.body as string).tags).toEqual(["inbound-inquiry"]);
-    const meta = JSON.parse(calls[8].init.body as string);
+    const meta = JSON.parse(calls[9].init.body as string);
     expect(meta.data[0].event_id).toBe("evt-1");
     expect(meta.test_event_code).toBeUndefined();
   });
@@ -90,15 +97,26 @@ describe("POST /api/lead", () => {
   });
 
   /** Answers every GHL call like `healthy`, but with the given notes and opportunities. */
-  function withRecords(notes: unknown[], opportunities: unknown[], fail: string[] = []) {
+  function withRecords(
+    notes: unknown[],
+    opportunities: unknown[] | (() => unknown[]),
+    fail: string[] = [],
+    contactTags: string[] = ["owner lead"],
+  ) {
     fake.mockImplementation(async (url: string, init: RequestInit) => {
       calls.push({ url, init });
       const p = url.replace(/\?.*/, "");
       if (fail.some((f) => p.endsWith(f) && init.method === "GET")) return new Response("no", { status: 500 });
       if (fail.some((f) => p.includes(f) && init.method !== "GET")) return new Response("no", { status: 500 });
-      if (p.endsWith("/contacts/upsert")) return ok({ new: false, contact: { id: "c1" } });
+      if (p.endsWith("/contacts/upsert")) {
+        // One contact per email, so the per-contact cap never links separate tests.
+        const id = `c-${JSON.parse(init.body as string).email}`;
+        return ok({ new: false, contact: { id, tags: contactTags } });
+      }
       if (p.endsWith("/notes") && init.method === "GET") return ok({ notes });
-      if (p.endsWith("/opportunities/search")) return ok({ opportunities });
+      if (p.endsWith("/opportunities/search")) {
+        return ok({ opportunities: typeof opportunities === "function" ? opportunities() : opportunities });
+      }
       return ok({});
     });
   }
@@ -112,7 +130,7 @@ describe("POST /api/lead", () => {
     withRecords([recent("10 Wailea Ekolu place 804", 25)], []);
     const res = await run({ ...body, email: "repeat@example.com", message: "10 Wailea Ekolu Place, unit #804" });
     expect(res.code).toBe(200);
-    expect(calls.map(path)).toEqual(["/contacts/upsert", "/contacts/c1/notes", "/contacts/c1/notes"]);
+    expect(calls.map(path)).toEqual(["/contacts/upsert", "/contacts/c-repeat@example.com/notes", "/contacts/c-repeat@example.com/notes"]);
     expect(JSON.parse(calls[2].init.body as string).body).toContain("repeat: no new alert sent");
   });
 
@@ -136,11 +154,55 @@ describe("POST /api/lead", () => {
     expect(tagCalls().length).toBe(3);
   });
 
-  it("leaves an open opportunity where it is", async () => {
-    withRecords([], [{ id: "o1", status: "open", pipelineId: "S6xaPv3uaaVYb11Er3XN" }]);
+  it("leaves an assigned open opportunity where it is", async () => {
+    withRecords([], [{ id: "o1", status: "open", pipelineId: "S6xaPv3uaaVYb11Er3XN", assignedTo: "someone" }]);
     await run({ ...body, email: "openopp@example.com" });
     expect(calls.some((c) => path(c).startsWith("/opportunities/") && c.init.method !== "GET")).toBe(false);
     expect(tagCalls().length).toBe(3);
+  });
+
+  it("gives Josh an open opportunity nobody has, without moving it", async () => {
+    withRecords([], [{ id: "o4", status: "open", pipelineId: "S6xaPv3uaaVYb11Er3XN", assignedTo: null }]);
+    await run({ ...body, email: "unassigned@example.com" });
+    const put = calls.find((c) => c.init.method === "PUT")!;
+    expect(path(put)).toBe("/opportunities/o4");
+    expect(JSON.parse(put.init.body as string)).toEqual({ assignedTo: "IW3NKWYf2sNQLir9n1YH" });
+  });
+
+  it("waits for the owner lead workflow's opportunity on a contact new to that tag, then gives it to Josh", async () => {
+    ownerWorkflowWait.maxMs = 10;
+    let searches = 0;
+    withRecords([], () => (++searches < 3 ? [] : [{ id: "o5", status: "open", pipelineId: "S6xaPv3uaaVYb11Er3XN" }]), [], []);
+    await run({ ...body, email: "newtag@example.com" });
+    expect(searches).toBe(3);
+    expect(calls.some((c) => path(c) === "/opportunities/" && c.init.method === "POST")).toBe(false);
+    const put = calls.find((c) => c.init.method === "PUT")!;
+    expect(path(put)).toBe("/opportunities/o5");
+    expect(JSON.parse(put.init.body as string)).toEqual({ assignedTo: "IW3NKWYf2sNQLir9n1YH" });
+  });
+
+  it("creates the opportunity itself when the workflow makes none in time", async () => {
+    ownerWorkflowWait.maxMs = 3;
+    withRecords([], [], [], []);
+    await run({ ...body, email: "noworkflow@example.com" });
+    expect(calls.filter((c) => path(c) === "/opportunities/search").length).toBe(4);
+    expect(calls.some((c) => path(c) === "/opportunities/" && c.init.method === "POST")).toBe(true);
+  });
+
+  it("does not wait when the contact already had owner lead (the workflow will not run)", async () => {
+    ownerWorkflowWait.maxMs = 1000;
+    withRecords([], []);
+    await run({ ...body, email: "imported@example.com" });
+    expect(calls.filter((c) => path(c) === "/opportunities/search").length).toBe(1);
+    expect(calls.some((c) => path(c) === "/opportunities/" && c.init.method === "POST")).toBe(true);
+  });
+
+  it("still alerts and makes the opportunity when the task can't be created", async () => {
+    withRecords([], [], ["/tasks"]);
+    const res = await run({ ...body, email: "taskdown@example.com" });
+    expect(res.code).toBe(200);
+    expect(tagCalls().length).toBe(3);
+    expect(calls.some((c) => path(c) === "/opportunities/" && c.init.method === "POST")).toBe(true);
   });
 
   it("reopens a lost opportunity at New Lead for Josh", async () => {
