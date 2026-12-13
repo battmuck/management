@@ -5,7 +5,7 @@ Replaces the GoHighLevel iframe on the owner forms (General, MyPerfectStays, Vac
 Flow: form -> `POST /api/lead` -> (1) GHL contact upsert + tags, (2) Meta Conversions API `Lead`. The browser then fires the pixel `Lead` and a `ghl_form_submit` dataLayer event with the same `event_id`, so Meta dedupes and GA4 / Google Ads keep firing.
 
 ## Vercel environment variables
-- `GHL_API_TOKEN`: GHL private integration token (contacts read/write, tags).
+- `GHL_API_TOKEN`: GHL private integration token. Scopes: contacts read/write (includes tags and notes) and opportunities read/write. Without the opportunities scopes the lead and alert still go through, but the Owner Sales opportunity is not created (logged as `lead: could not create or reopen`).
 - `GHL_LOCATION_ID`: `j5qPlUlSwSqb3WAIqKx8`.
 - `META_PIXEL_ID`: `1274460218113655`.
 - `META_CAPI_ACCESS_TOKEN`: Conversions API token for that pixel.
@@ -16,7 +16,15 @@ Flow: form -> `POST /api/lead` -> (1) GHL contact upsert + tags, (2) Meta Conver
 One `POST /contacts/upsert` call: GHL matches by email or phone with the location's own duplicate settings, so contacts already in GHL (the remarketing audience) are updated, never duplicated. The latest submission updates name, phone and the message field (an empty message box leaves the old message). Workflow re-triggers are capped per email and per contact. The `sms consent` tag is only added to contacts the form creates; an existing contact's consent is never changed by the form.
 
 ## GHL workflows
-The API creates contacts, so "Form Submitted" triggers no longer fire for these forms. The route adds tag `owner lead` and re-adds a per-form tag on every submit (`lead-form-general`, `lead-form-myperfectstays`, `lead-form-vacasa`). The Slack alert and confirmation email workflows have "Tag added" triggers for these, next to their old form triggers. Turn off the GHL "Meta CAPI Lead Event" workflow so Meta isn't sent two server Leads.
+The API creates contacts, so "Form Submitted" triggers no longer fire for these forms. On each submission the route:
+
+1. Upserts the contact (as above).
+2. Reads the contact's notes. If an inquiry note with the same property or message was added in the last 12 hours (a double click or a retry), it adds a "repeat: no new alert sent" note and stops: no opportunity change, no tags, no Slack, no email, no Meta Lead.
+3. Otherwise adds a "Website inquiry (form name)" note with the message, so every inquiry is kept even though the message field is overwritten.
+4. Makes sure the contact has an Owner Sales Pipeline opportunity assigned to Josh: an open or won one is left alone, a lost or abandoned one is reopened at New Lead, and if there is none one is created at New Lead. Outreach contacts imported with `owner lead` never got one from the old tag workflow.
+5. Adds `owner lead` (and `sms consent` for new contacts that ticked the box), then removes and re-adds `inbound-inquiry`.
+
+Only the "Inbound Owner Inquiry > Slack + Josh Task + Confirmation" workflow listens to `inbound-inquiry`: Slack alert in #sales-and-owners, a task for Josh, and the confirmation email. The old per-form tags (`lead-form-general`, `lead-form-myperfectstays`, `lead-form-vacasa`) are no longer added, so their old Slack and email workflows stay quiet. If notes or the opportunity step fail, the alert still goes out. Turn off the GHL "Meta CAPI Lead Event" workflow so Meta isn't sent two server Leads.
 
 ## GTM
 Give the Meta Lead tag `{{DLV - event_id}}` as its Event ID, or pause it, so a browser Lead from GTM is not counted next to the one from the page.

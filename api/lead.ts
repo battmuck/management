@@ -9,18 +9,24 @@ type VercelResponse = {
   status(code: number): { json(body: unknown): unknown };
 };
 import { buildMetaEvent, normalizePhone, validateLead, type LeadInput } from "./_lib/lead.js";
+import { inquiryNote, isRepeat, type GhlNote } from "./_lib/inquiry.js";
 
 const GHL = "https://services.leadconnectorhq.com";
 const GHL_VERSION = "2021-07-28";
 /** GHL custom field that holds the visitor's message (used by the Slack alert). */
 const MESSAGE_FIELD_ID = "BC1eEjuKOYx3Iy4dcVEc";
 const OWNER_TAG = "owner lead";
-/** Added on every submission, one per form. The Slack alert and email workflows trigger on these. */
-const SUBMIT_TAGS: Record<string, string> = {
-  RhDA78jWo8HwM8qSO3kN: "lead-form-general",
-  NIkdCb3EJxwZ7DtCplGq: "lead-form-myperfectstays",
-  JXIHFP8UKDl66myqY3K5: "lead-form-vacasa",
-};
+/**
+ * Re-added on every new inquiry. Only the "Inbound Owner Inquiry" workflow listens to it
+ * (Slack alert, task for Josh, confirmation email). The old per-form tags
+ * (lead-form-general and so on) are no longer added, so their old workflows stay quiet.
+ */
+const INQUIRY_TAG = "inbound-inquiry";
+/** Owner Sales Pipeline, its "New Lead" stage, and Josh, who owns owner inquiries. */
+const OWNER_SALES_PIPELINE_ID = "S6xaPv3uaaVYb11Er3XN";
+const NEW_LEAD_STAGE_ID = "3a19c563-0cac-4b0f-b8c6-8b10f52179c6";
+const JOSH_USER_ID = "IW3NKWYf2sNQLir9n1YH";
+const OPPORTUNITY_VALUE = 700;
 
 function env(name: string): string {
   const v = process.env[name];
@@ -86,8 +92,26 @@ async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
   const quiet = rateLimited(`c:${contactId}`, Date.now(), 10) || quietEmail;
   if (quiet) return { contactId, quiet };
 
-  const submitTag = SUBMIT_TAGS[lead.formId];
-  if (!submitTag) throw new Error(`No submit tag for form ${lead.formId}`);
+  // Same message as an inquiry in the last 12 hours (a double click, a retry): note it, alert nobody.
+  // If the notes can't be read, treat it as new: a duplicate alert is better than a missed lead.
+  const now = new Date();
+  const repeat = await recentNotes(token, contactId)
+    .then((notes) => isRepeat(notes, lead.message, now.getTime()))
+    .catch((err) => {
+      console.error("lead: could not read notes", err);
+      return false;
+    });
+  await ghl(`/contacts/${contactId}/notes`, {
+    token,
+    method: "POST",
+    body: JSON.stringify({ body: inquiryNote({ formName: lead.formName, message: lead.message, repeat, at: now }) }),
+  }).catch((err) => console.error("lead: could not add note", err));
+  if (repeat) return { contactId, quiet: true };
+
+  // Before the tags, so the old "owner lead" workflow finds this opportunity instead of racing it.
+  await ensureOpportunity(token, locationId, contactId, lead).catch((err) =>
+    console.error("lead: could not create or reopen the Owner Sales opportunity", err),
+  );
 
   // Tags are added (never replaced), so existing tags on the contact stay.
   const tags = [OWNER_TAG];
@@ -95,18 +119,69 @@ async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
   if (lead.smsConsent && upserted?.new === true) tags.push("sms consent");
   await ghl(`/contacts/${contactId}/tags`, { token, method: "POST", body: JSON.stringify({ tags }) });
 
-  // Remove then re-add so the "tag added" workflows (Slack alert, emails) run on every submission.
+  // Remove then re-add so the inquiry workflow runs on every new inquiry.
   await ghl(`/contacts/${contactId}/tags`, {
     token,
     method: "DELETE",
-    body: JSON.stringify({ tags: [submitTag] }),
+    body: JSON.stringify({ tags: [INQUIRY_TAG] }),
   }).catch(() => undefined);
   await ghl(`/contacts/${contactId}/tags`, {
     token,
     method: "POST",
-    body: JSON.stringify({ tags: [submitTag] }),
+    body: JSON.stringify({ tags: [INQUIRY_TAG] }),
   });
   return { contactId, quiet };
+}
+
+async function recentNotes(token: string, contactId: string): Promise<GhlNote[]> {
+  const data = await ghl(`/contacts/${contactId}/notes`, { token, method: "GET" });
+  return Array.isArray(data?.notes) ? data.notes : [];
+}
+
+/**
+ * Every inquiry belongs in the Owner Sales Pipeline, assigned to Josh. Contacts imported from
+ * outreach lists already carry "owner lead", so the old tag workflow never made them one.
+ * An open opportunity is left where it is (Josh may have moved it on); a lost or abandoned one
+ * is reopened at New Lead; a won one is left alone.
+ */
+async function ensureOpportunity(token: string, locationId: string, contactId: string, lead: LeadInput) {
+  const q = new URLSearchParams({
+    location_id: locationId,
+    contact_id: contactId,
+    pipeline_id: OWNER_SALES_PIPELINE_ID,
+    status: "all",
+  });
+  const found = await ghl(`/opportunities/search?${q}`, { token, method: "GET" });
+  const opps: { id: string; status?: string; pipelineId?: string }[] = (found?.opportunities || []).filter(
+    (o: { pipelineId?: string }) => o.pipelineId === OWNER_SALES_PIPELINE_ID,
+  );
+  if (opps.some((o) => o.status === "open" || o.status === "won")) return;
+
+  const closed = opps.find((o) => o.status === "lost" || o.status === "abandoned");
+  if (closed) {
+    await ghl(`/opportunities/${closed.id}`, {
+      token,
+      method: "PUT",
+      body: JSON.stringify({ status: "open", pipelineStageId: NEW_LEAD_STAGE_ID, assignedTo: JOSH_USER_ID }),
+    });
+    return;
+  }
+
+  await ghl("/opportunities/", {
+    token,
+    method: "POST",
+    body: JSON.stringify({
+      locationId,
+      contactId,
+      pipelineId: OWNER_SALES_PIPELINE_ID,
+      pipelineStageId: NEW_LEAD_STAGE_ID,
+      status: "open",
+      name: `${lead.firstName} ${lead.lastName}`.trim(),
+      monetaryValue: OPPORTUNITY_VALUE,
+      assignedTo: JOSH_USER_ID,
+      source: lead.formName,
+    }),
+  });
 }
 
 /** Slack treats & < > as markup; escape them so form text can't ping channels or fake links. */
