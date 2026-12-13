@@ -164,10 +164,11 @@ async function createJoshTask(token: string, contactId: string, lead: LeadInput,
 type Opportunity = { id: string; status?: string; pipelineId?: string; assignedTo?: string | null };
 
 async function ownerSalesOpportunities(token: string, locationId: string, contactId: string): Promise<Opportunity[]> {
+  // camelCase: GHL rejects location_id / contact_id here with a 422.
   const q = new URLSearchParams({
-    location_id: locationId,
-    contact_id: contactId,
-    pipeline_id: OWNER_SALES_PIPELINE_ID,
+    locationId,
+    contactId,
+    pipelineId: OWNER_SALES_PIPELINE_ID,
     status: "all",
   });
   const found = await ghl(`/opportunities/search?${q}`, { token, method: "GET" });
