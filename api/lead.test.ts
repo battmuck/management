@@ -44,28 +44,128 @@ describe("POST /api/lead", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
   const path = (c: { url: string }) => c.url.replace(/\?.*/, "").replace("https://services.leadconnectorhq.com", "");
+  const tagsCall = () => calls.find((c) => path(c).endsWith("/tags"))!;
 
-  it("upserts once, adds tags, re-adds the trigger tag, and sends Meta with the same event id", async () => {
+  it("upserts, notes the inquiry, creates the opportunity, re-adds the inquiry tag, and sends Meta", async () => {
     const res = await run(body);
     expect(res.code).toBe(200);
     expect(calls.map(path)).toEqual([
       "/contacts/upsert",
+      "/contacts/id-ana@example.com/notes",
+      "/contacts/id-ana@example.com/notes",
+      "/opportunities/search",
+      "/opportunities/",
       "/contacts/id-ana@example.com/tags",
       "/contacts/id-ana@example.com/tags",
       "/contacts/id-ana@example.com/tags",
       "https://graph.facebook.com/v21.0/123/events",
     ]);
-    expect(calls.map((c) => c.init.method)).toEqual(["POST", "POST", "DELETE", "POST", "POST"]);
+    expect(calls.map((c) => c.init.method)).toEqual(["POST", "GET", "POST", "GET", "POST", "POST", "DELETE", "POST", "POST"]);
     expect(JSON.parse(calls[0].init.body as string)).toMatchObject({
       locationId: "loc", email: "ana@example.com", phone: "+18085550100",
       customFields: [{ id: "BC1eEjuKOYx3Iy4dcVEc", field_value: "hi" }],
     });
-    expect(JSON.parse(calls[1].init.body as string).tags).toEqual(["owner lead", "sms consent"]);
-    expect(calls[2].init.body).toContain("lead-form-general");
-    expect(calls[3].init.body).toContain("lead-form-general");
-    const meta = JSON.parse(calls[4].init.body as string);
+    const note = JSON.parse(calls[2].init.body as string).body as string;
+    expect(note).toContain("Website inquiry (Property Management - General)");
+    expect(note).toContain("Property or message: hi");
+    expect(note).not.toContain("repeat");
+    expect(calls[3].url).toContain("contact_id=id-ana%40example.com");
+    expect(calls[3].url).toContain("pipeline_id=S6xaPv3uaaVYb11Er3XN");
+    expect(JSON.parse(calls[4].init.body as string)).toMatchObject({
+      contactId: "id-ana@example.com", pipelineId: "S6xaPv3uaaVYb11Er3XN",
+      pipelineStageId: "3a19c563-0cac-4b0f-b8c6-8b10f52179c6", status: "open",
+      assignedTo: "IW3NKWYf2sNQLir9n1YH", name: "Ana Kai", source: "Property Management - General",
+    });
+    expect(JSON.parse(calls[5].init.body as string).tags).toEqual(["owner lead", "sms consent"]);
+    expect(JSON.parse(calls[6].init.body as string).tags).toEqual(["inbound-inquiry"]);
+    expect(JSON.parse(calls[7].init.body as string).tags).toEqual(["inbound-inquiry"]);
+    const meta = JSON.parse(calls[8].init.body as string);
     expect(meta.data[0].event_id).toBe("evt-1");
     expect(meta.test_event_code).toBeUndefined();
+  });
+
+  it("never adds the old per-form tags, so the old workflows stay quiet", async () => {
+    await run({ ...body, email: "oldtags@example.com" });
+    expect(calls.some((c) => String(c.init.body).includes("lead-form-"))).toBe(false);
+  });
+
+  /** Answers every GHL call like `healthy`, but with the given notes and opportunities. */
+  function withRecords(notes: unknown[], opportunities: unknown[], fail: string[] = []) {
+    fake.mockImplementation(async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      const p = url.replace(/\?.*/, "");
+      if (fail.some((f) => p.endsWith(f) && init.method === "GET")) return new Response("no", { status: 500 });
+      if (fail.some((f) => p.includes(f) && init.method !== "GET")) return new Response("no", { status: 500 });
+      if (p.endsWith("/contacts/upsert")) return ok({ new: false, contact: { id: "c1" } });
+      if (p.endsWith("/notes") && init.method === "GET") return ok({ notes });
+      if (p.endsWith("/opportunities/search")) return ok({ opportunities });
+      return ok({});
+    });
+  }
+  const recent = (msg: string, minutesAgo: number) => ({
+    body: `Website inquiry (Property Management - General)\nProperty or message: ${msg}\nSubmitted: x`,
+    dateAdded: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+  });
+  const tagCalls = () => calls.filter((c) => path(c).endsWith("/tags"));
+
+  it("a repeat of the same message within 12 hours is noted but alerts nobody", async () => {
+    withRecords([recent("10 Wailea Ekolu place 804", 25)], []);
+    const res = await run({ ...body, email: "repeat@example.com", message: "10 Wailea Ekolu Place, unit #804" });
+    expect(res.code).toBe(200);
+    expect(calls.map(path)).toEqual(["/contacts/upsert", "/contacts/c1/notes", "/contacts/c1/notes"]);
+    expect(JSON.parse(calls[2].init.body as string).body).toContain("repeat: no new alert sent");
+  });
+
+  it("a different property from the same owner is a new inquiry", async () => {
+    withRecords([recent("10 Wailea Ekolu place 1608", 25)], []);
+    await run({ ...body, email: "twounits@example.com", message: "10 Wailea Ekolu place 804" });
+    expect(tagCalls().length).toBe(3);
+    expect(calls.some((c) => c.url.includes("graph.facebook.com"))).toBe(true);
+  });
+
+  it("the same message after 12 hours is a new inquiry", async () => {
+    withRecords([recent("hi", 13 * 60)], []);
+    await run({ ...body, email: "later@example.com" });
+    expect(tagCalls().length).toBe(3);
+  });
+
+  it("still alerts when the notes can't be read", async () => {
+    withRecords([], [], ["/notes"]);
+    const res = await run({ ...body, email: "notesdown@example.com" });
+    expect(res.code).toBe(200);
+    expect(tagCalls().length).toBe(3);
+  });
+
+  it("leaves an open opportunity where it is", async () => {
+    withRecords([], [{ id: "o1", status: "open", pipelineId: "S6xaPv3uaaVYb11Er3XN" }]);
+    await run({ ...body, email: "openopp@example.com" });
+    expect(calls.some((c) => path(c).startsWith("/opportunities/") && c.init.method !== "GET")).toBe(false);
+    expect(tagCalls().length).toBe(3);
+  });
+
+  it("reopens a lost opportunity at New Lead for Josh", async () => {
+    withRecords([], [{ id: "o2", status: "lost", pipelineId: "S6xaPv3uaaVYb11Er3XN" }]);
+    await run({ ...body, email: "lostopp@example.com" });
+    const put = calls.find((c) => c.init.method === "PUT")!;
+    expect(path(put)).toBe("/opportunities/o2");
+    expect(JSON.parse(put.init.body as string)).toEqual({
+      status: "open", pipelineStageId: "3a19c563-0cac-4b0f-b8c6-8b10f52179c6", assignedTo: "IW3NKWYf2sNQLir9n1YH",
+    });
+    expect(calls.some((c) => path(c) === "/opportunities/" && c.init.method === "POST")).toBe(false);
+  });
+
+  it("ignores opportunities in other pipelines and creates one in Owner Sales", async () => {
+    withRecords([], [{ id: "o3", status: "open", pipelineId: "Lu2B7vf2zv7Ua3yAVegm" }]);
+    await run({ ...body, email: "otherpipe@example.com" });
+    expect(calls.some((c) => path(c) === "/opportunities/" && c.init.method === "POST")).toBe(true);
+  });
+
+  it("still alerts when the opportunity can't be created", async () => {
+    withRecords([], [], ["/opportunities"]);
+    const res = await run({ ...body, email: "oppdown@example.com" });
+    expect(res.code).toBe(200);
+    expect(tagCalls().length).toBe(3);
+    expect(calls.some((c) => c.url === SLACK)).toBe(false);
   });
 
   it("does not clear an earlier message when the box is left empty", async () => {
@@ -75,12 +175,12 @@ describe("POST /api/lead", () => {
 
   it("does not add the sms consent tag when the box is unchecked", async () => {
     await run({ ...body, email: "noconsent@example.com", smsConsent: false });
-    expect(JSON.parse(calls[1].init.body as string).tags).toEqual(["owner lead"]);
+    expect(JSON.parse(tagsCall().init.body as string).tags).toEqual(["owner lead"]);
   });
 
   it("never adds the sms consent tag to a contact that already existed", async () => {
     await run({ ...body, email: "old-owner@example.com", smsConsent: true });
-    expect(JSON.parse(calls[1].init.body as string).tags).toEqual(["owner lead"]);
+    expect(JSON.parse(tagsCall().init.body as string).tags).toEqual(["owner lead"]);
   });
 
   it("still succeeds when Meta fails", async () => {
