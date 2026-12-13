@@ -18,7 +18,7 @@ const MESSAGE_FIELD_ID = "BC1eEjuKOYx3Iy4dcVEc";
 const OWNER_TAG = "owner lead";
 /**
  * Re-added on every new inquiry. Only the "Inbound Owner Inquiry" workflow listens to it
- * (Slack alert, task for Josh, confirmation email). The old per-form tags
+ * (Slack alert, confirmation email). Josh's task is made here, in createJoshTask. The old per-form tags
  * (lead-form-general and so on) are no longer added, so their old workflows stay quiet.
  */
 const INQUIRY_TAG = "inbound-inquiry";
@@ -108,18 +108,13 @@ async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
   }).catch((err) => console.error("lead: could not add note", err));
   if (repeat) return { contactId, quiet: true };
 
-  // Before the tags, so the old "owner lead" workflow finds this opportunity instead of racing it.
-  await ensureOpportunity(token, locationId, contactId, lead).catch((err) =>
-    console.error("lead: could not create or reopen the Owner Sales opportunity", err),
-  );
-
   // Tags are added (never replaced), so existing tags on the contact stay.
   const tags = [OWNER_TAG];
   // Consent is only recorded on contacts this form created; an existing contact's consent is left as is.
   if (lead.smsConsent && upserted?.new === true) tags.push("sms consent");
   await ghl(`/contacts/${contactId}/tags`, { token, method: "POST", body: JSON.stringify({ tags }) });
 
-  // Remove then re-add so the inquiry workflow runs on every new inquiry.
+  // Remove then re-add so the inquiry workflow (Slack alert, confirmation email) runs on every new inquiry.
   await ghl(`/contacts/${contactId}/tags`, {
     token,
     method: "DELETE",
@@ -130,6 +125,18 @@ async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
     method: "POST",
     body: JSON.stringify({ tags: [INQUIRY_TAG] }),
   });
+
+  await createJoshTask(token, contactId, lead, now).catch((err) =>
+    console.error("lead: could not create the task for Josh", err),
+  );
+
+  // Last, because the old "owner lead" workflow creates (or overwrites) the opportunity on its own
+  // when that tag is new to the contact; this waits for it and then makes sure Josh owns it.
+  const hadOwnerTag = Array.isArray(upserted?.contact?.tags)
+    && upserted.contact.tags.some((t: unknown) => String(t).toLowerCase() === OWNER_TAG);
+  await ensureOpportunity(token, locationId, contactId, lead, !hadOwnerTag).catch((err) =>
+    console.error("lead: could not create or reopen the Owner Sales opportunity", err),
+  );
   return { contactId, quiet };
 }
 
@@ -138,13 +145,25 @@ async function recentNotes(token: string, contactId: string): Promise<GhlNote[]>
   return Array.isArray(data?.notes) ? data.notes : [];
 }
 
-/**
- * Every inquiry belongs in the Owner Sales Pipeline, assigned to Josh. Contacts imported from
- * outreach lists already carry "owner lead", so the old tag workflow never made them one.
- * An open opportunity is left where it is (Josh may have moved it on); a lost or abandoned one
- * is reopened at New Lead; a won one is left alone.
- */
-async function ensureOpportunity(token: string, locationId: string, contactId: string, lead: LeadInput) {
+/** A task for Josh to call the owner. Made here because GHL's workflow task step failed with "Not found". */
+async function createJoshTask(token: string, contactId: string, lead: LeadInput, now: Date) {
+  const name = `${lead.firstName} ${lead.lastName}`.trim();
+  await ghl(`/contacts/${contactId}/tasks`, {
+    token,
+    method: "POST",
+    body: JSON.stringify({
+      title: `Call new owner inquiry: ${name}`,
+      body: `Website inquiry (${lead.formName}). Property or message: ${lead.message || "(none)"}. Phone: ${lead.phone}.`,
+      dueDate: now.toISOString(),
+      completed: false,
+      assignedTo: JOSH_USER_ID,
+    }),
+  });
+}
+
+type Opportunity = { id: string; status?: string; pipelineId?: string; assignedTo?: string | null };
+
+async function ownerSalesOpportunities(token: string, locationId: string, contactId: string): Promise<Opportunity[]> {
   const q = new URLSearchParams({
     location_id: locationId,
     contact_id: contactId,
@@ -152,10 +171,46 @@ async function ensureOpportunity(token: string, locationId: string, contactId: s
     status: "all",
   });
   const found = await ghl(`/opportunities/search?${q}`, { token, method: "GET" });
-  const opps: { id: string; status?: string; pipelineId?: string }[] = (found?.opportunities || []).filter(
-    (o: { pipelineId?: string }) => o.pipelineId === OWNER_SALES_PIPELINE_ID,
-  );
-  if (opps.some((o) => o.status === "open" || o.status === "won")) return;
+  return (found?.opportunities || []).filter((o: Opportunity) => o.pipelineId === OWNER_SALES_PIPELINE_ID);
+}
+
+/** How long to wait for the old "owner lead" workflow to make its opportunity (it usually takes under a second). */
+export const ownerWorkflowWait = { pollMs: 1000, maxMs: 4000 };
+
+/**
+ * Every inquiry belongs in the Owner Sales Pipeline, assigned to Josh. Contacts imported from
+ * outreach lists already carry "owner lead", so the old tag workflow never made them one.
+ * When "owner lead" is new to the contact, that workflow makes the opportunity itself but leaves
+ * it unassigned, so we wait for it rather than create one it would then overwrite.
+ * An open opportunity stays where it is (Josh may have moved it on) and gets Josh if nobody has it;
+ * a lost or abandoned one is reopened at New Lead; a won one is left alone.
+ */
+async function ensureOpportunity(
+  token: string,
+  locationId: string,
+  contactId: string,
+  lead: LeadInput,
+  waitForWorkflow: boolean,
+) {
+  let opps = await ownerSalesOpportunities(token, locationId, contactId);
+  for (let waited = 0; waitForWorkflow && opps.length === 0 && waited < ownerWorkflowWait.maxMs; ) {
+    await new Promise((r) => setTimeout(r, ownerWorkflowWait.pollMs));
+    waited += ownerWorkflowWait.pollMs;
+    opps = await ownerSalesOpportunities(token, locationId, contactId);
+  }
+
+  const open = opps.find((o) => o.status === "open");
+  if (open) {
+    if (!open.assignedTo) {
+      await ghl(`/opportunities/${open.id}`, {
+        token,
+        method: "PUT",
+        body: JSON.stringify({ assignedTo: JOSH_USER_ID }),
+      });
+    }
+    return;
+  }
+  if (opps.some((o) => o.status === "won")) return;
 
   const closed = opps.find((o) => o.status === "lost" || o.status === "abandoned");
   if (closed) {
