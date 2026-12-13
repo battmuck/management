@@ -79,8 +79,10 @@ describe("POST /api/lead", () => {
     expect(task).toMatchObject({ title: "Call new owner inquiry: Ana Kai", completed: false, assignedTo: "IW3NKWYf2sNQLir9n1YH" });
     expect(task.body).toContain("Property or message: hi");
     expect(Number.isNaN(Date.parse(task.dueDate))).toBe(false);
-    expect(calls[7].url).toContain("contact_id=id-ana%40example.com");
-    expect(calls[7].url).toContain("pipeline_id=S6xaPv3uaaVYb11Er3XN");
+    expect(calls[7].url).toContain("locationId=loc");
+    expect(calls[7].url).toContain("contactId=id-ana%40example.com");
+    expect(calls[7].url).toContain("pipelineId=S6xaPv3uaaVYb11Er3XN");
+    expect(calls[7].url).not.toContain("_id=");
     expect(JSON.parse(calls[8].init.body as string)).toMatchObject({
       contactId: "id-ana@example.com", pipelineId: "S6xaPv3uaaVYb11Er3XN",
       pipelineStageId: "3a19c563-0cac-4b0f-b8c6-8b10f52179c6", status: "open",
