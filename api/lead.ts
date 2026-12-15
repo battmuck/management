@@ -91,7 +91,7 @@ async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
   // Over a cap the lead is still saved (a real lead is never dropped), but workflows and Meta are skipped.
   // Capped per contact too, since one contact can be reached by many emails or phones.
   const quiet = rateLimited(`c:${contactId}`, Date.now(), 10) || quietEmail;
-  if (quiet) return { contactId, quiet, opportunity: undefined };
+  if (quiet) return { contactId, quiet };
 
   // Same message as an inquiry in the last 12 hours (a double click, a retry): note it, alert nobody.
   // If the notes can't be read, treat it as new: a duplicate alert is better than a missed lead.
@@ -107,7 +107,7 @@ async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
     method: "POST",
     body: JSON.stringify({ body: inquiryNote({ formName: lead.formName, message: lead.message, repeat, at: now }) }),
   }).catch((err) => console.error("lead: could not add note", err));
-  if (repeat) return { contactId, quiet: true, opportunity: undefined };
+  if (repeat) return { contactId, quiet: true };
 
   // Tags are added (never replaced), so existing tags on the contact stay.
   const tags = [OWNER_TAG];
@@ -142,7 +142,6 @@ async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
       : assignAfterWorkflow(token, locationId, contactId, lead)
     ).catch((err) => console.error("lead: could not create or reopen the Owner Sales opportunity", err));
   return { contactId, quiet, opportunity };
-  return { contactId, quiet, opportunity: undefined as (() => Promise<unknown>) | undefined };
 }
 
 async function recentNotes(token: string, contactId: string): Promise<GhlNote[]> {
