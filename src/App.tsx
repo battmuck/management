@@ -7,6 +7,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import Index from "./pages/Index";
 import CompetitorPage from "./pages/CompetitorPage";
 import ManagementPage from "./pages/ManagementPage";
+import ListingAnalyzerPage from "./pages/ListingAnalyzerPage";
 import JobsPage from "./pages/JobsPage";
 import ReferralPage from "./pages/ReferralPage";
 import NotFound from "./pages/NotFound";
@@ -31,6 +32,7 @@ const App = () => (
           <Route path="/management" element={<ManagementPage />} />
           <Route path="/jobs" element={<JobsPage />} />
           <Route path="/referral" element={<ReferralPage />} />
+          <Route path="/listing-analyzer" element={<ListingAnalyzerPage />} />
           <Route path="/:competitorSlug" element={<CompetitorPage />} />
           {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
           <Route path="*" element={<NotFound />} />
