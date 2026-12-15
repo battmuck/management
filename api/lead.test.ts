@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import handler, { ownerWorkflowWait } from "./lead";
+import handler, { background, ownerWorkflowWait } from "./lead";
 
 const body = {
   firstName: "Ana", lastName: "Kai", phone: "8085550100", email: "ana@example.com", message: "hi",
@@ -7,14 +7,22 @@ const body = {
   eventId: "evt-1", elapsedMs: 5000, fbp: "fb.1.1.2", fbc: "",
 };
 
+/** Work the route runs after responding (the opportunity); each test waits for it. */
+const pending: Promise<unknown>[] = [];
+background.run = (p) => { pending.push(p); };
+async function settle<T>(r: Promise<T>): Promise<T> {
+  const out = await r;
+  await Promise.all(pending.splice(0));
+  return out;
+}
 function handlerFrom(ip: string, b: unknown) {
   const res = { code: 0, json: undefined as unknown, setHeader: vi.fn(), status(c: number) { this.code = c; return { json: (j: unknown) => { res.json = j; } }; } };
-  return handler({ method: "POST", body: b, headers: { "x-real-ip": ip, "user-agent": "ua" } }, res).then(() => res);
+  return settle(handler({ method: "POST", body: b, headers: { "x-real-ip": ip, "user-agent": "ua" } }, res).then(() => res));
 }
 let n = 0;
 function run(b: unknown, method = "POST") {
   const res = { code: 0, json: undefined as unknown, setHeader: vi.fn(), status(c: number) { this.code = c; return { json: (j: unknown) => { res.json = j; } }; } };
-  return handler({ method, body: b, headers: { "x-real-ip": `9.9.9.${++n}`, "user-agent": "ua" } }, res).then(() => res);
+  return settle(handler({ method, body: b, headers: { "x-real-ip": `9.9.9.${++n}`, "user-agent": "ua" } }, res).then(() => res));
 }
 
 describe("POST /api/lead", () => {
@@ -41,14 +49,13 @@ describe("POST /api/lead", () => {
     fake.mockImplementation(healthy);
     vi.stubGlobal("fetch", fake);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    ownerWorkflowWait.pollMs = 1;
-    ownerWorkflowWait.maxMs = 0;
+    ownerWorkflowWait.delayMs = 0;
   });
   afterEach(() => vi.unstubAllGlobals());
   const path = (c: { url: string }) => c.url.replace(/\?.*/, "").replace("https://services.leadconnectorhq.com", "");
   const tagsCall = () => calls.find((c) => path(c).endsWith("/tags"))!;
 
-  it("upserts, notes the inquiry, tags, makes Josh's task, then the opportunity, and sends Meta", async () => {
+  it("upserts, notes the inquiry, tags, makes Josh's task, sends Meta, then gives the workflow's opportunity to Josh", async () => {
     const res = await run(body);
     expect(res.code).toBe(200);
     expect(calls.map(path)).toEqual([
@@ -59,11 +66,10 @@ describe("POST /api/lead", () => {
       "/contacts/id-ana@example.com/tags",
       "/contacts/id-ana@example.com/tags",
       "/contacts/id-ana@example.com/tasks",
-      "/opportunities/search",
-      "/opportunities/",
       "https://graph.facebook.com/v21.0/123/events",
+      "/opportunities/upsert",
     ]);
-    expect(calls.map((c) => c.init.method)).toEqual(["POST", "GET", "POST", "POST", "DELETE", "POST", "POST", "GET", "POST", "POST"]);
+    expect(calls.map((c) => c.init.method)).toEqual(["POST", "GET", "POST", "POST", "DELETE", "POST", "POST", "POST", "POST"]);
     expect(JSON.parse(calls[0].init.body as string)).toMatchObject({
       locationId: "loc", email: "ana@example.com", phone: "+18085550100",
       customFields: [{ id: "BC1eEjuKOYx3Iy4dcVEc", field_value: "hi" }],
@@ -79,18 +85,37 @@ describe("POST /api/lead", () => {
     expect(task).toMatchObject({ title: "Call new owner inquiry: Ana Kai", completed: false, assignedTo: "IW3NKWYf2sNQLir9n1YH" });
     expect(task.body).toContain("Property or message: hi");
     expect(Number.isNaN(Date.parse(task.dueDate))).toBe(false);
-    expect(calls[7].url).toContain("locationId=loc");
-    expect(calls[7].url).toContain("contactId=id-ana%40example.com");
-    expect(calls[7].url).toContain("pipelineId=S6xaPv3uaaVYb11Er3XN");
-    expect(calls[7].url).not.toContain("_id=");
-    expect(JSON.parse(calls[8].init.body as string)).toMatchObject({
-      contactId: "id-ana@example.com", pipelineId: "S6xaPv3uaaVYb11Er3XN",
-      pipelineStageId: "3a19c563-0cac-4b0f-b8c6-8b10f52179c6", status: "open",
-      assignedTo: "IW3NKWYf2sNQLir9n1YH", name: "Ana Kai", source: "Property Management - General",
+    expect(JSON.parse(calls[8].init.body as string)).toEqual({
+      locationId: "loc", contactId: "id-ana@example.com", pipelineId: "S6xaPv3uaaVYb11Er3XN", assignedTo: "IW3NKWYf2sNQLir9n1YH",
     });
-    const meta = JSON.parse(calls[9].init.body as string);
+    const meta = JSON.parse(calls[7].init.body as string);
     expect(meta.data[0].event_id).toBe("evt-1");
     expect(meta.test_event_code).toBeUndefined();
+  });
+
+  it("sets up the opportunity at New Lead when the workflow made none and the upsert created it", async () => {
+    fake.mockImplementation(async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      if (url.endsWith("/contacts/upsert")) return ok({ new: true, contact: { id: "fresh" } });
+      if (url.endsWith("/opportunities/upsert")) return ok({ new: true, opportunity: { id: "o9" } });
+      return ok({});
+    });
+    await run({ ...body, email: "fresh@example.com" });
+    const put = calls.find((c) => c.init.method === "PUT")!;
+    expect(path(put)).toBe("/opportunities/o9");
+    expect(JSON.parse(put.init.body as string)).toEqual({
+      pipelineStageId: "3a19c563-0cac-4b0f-b8c6-8b10f52179c6", status: "open", name: "Ana Kai",
+      monetaryValue: 700, source: "Property Management - General",
+    });
+  });
+
+  it("waits for the old workflow before assigning a new contact's opportunity", async () => {
+    ownerWorkflowWait.delayMs = 30;
+    const started = Date.now();
+    await run({ ...body, email: "waits@example.com" });
+    expect(calls.some((c) => path(c) === "/opportunities/upsert")).toBe(true);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(25);
+    expect(calls.some((c) => path(c) === "/opportunities/search")).toBe(false);
   });
 
   it("never adds the old per-form tags, so the old workflows stay quiet", async () => {
@@ -171,32 +196,14 @@ describe("POST /api/lead", () => {
     expect(JSON.parse(put.init.body as string)).toEqual({ assignedTo: "IW3NKWYf2sNQLir9n1YH" });
   });
 
-  it("waits for the owner lead workflow's opportunity on a contact new to that tag, then gives it to Josh", async () => {
-    ownerWorkflowWait.maxMs = 10;
-    let searches = 0;
-    withRecords([], () => (++searches < 3 ? [] : [{ id: "o5", status: "open", pipelineId: "S6xaPv3uaaVYb11Er3XN" }]), [], []);
-    await run({ ...body, email: "newtag@example.com" });
-    expect(searches).toBe(3);
-    expect(calls.some((c) => path(c) === "/opportunities/" && c.init.method === "POST")).toBe(false);
-    const put = calls.find((c) => c.init.method === "PUT")!;
-    expect(path(put)).toBe("/opportunities/o5");
-    expect(JSON.parse(put.init.body as string)).toEqual({ assignedTo: "IW3NKWYf2sNQLir9n1YH" });
-  });
-
-  it("creates the opportunity itself when the workflow makes none in time", async () => {
-    ownerWorkflowWait.maxMs = 3;
-    withRecords([], [], [], []);
-    await run({ ...body, email: "noworkflow@example.com" });
-    expect(calls.filter((c) => path(c) === "/opportunities/search").length).toBe(4);
-    expect(calls.some((c) => path(c) === "/opportunities/" && c.init.method === "POST")).toBe(true);
-  });
-
-  it("does not wait when the contact already had owner lead (the workflow will not run)", async () => {
-    ownerWorkflowWait.maxMs = 1000;
+  it("searches instead when the contact already had owner lead (the workflow will not run)", async () => {
     withRecords([], []);
     await run({ ...body, email: "imported@example.com" });
-    expect(calls.filter((c) => path(c) === "/opportunities/search").length).toBe(1);
+    const search = calls.filter((c) => path(c) === "/opportunities/search");
+    expect(search.length).toBe(1);
+    expect(search[0].url).toContain("contactId=c-imported%40example.com");
     expect(calls.some((c) => path(c) === "/opportunities/" && c.init.method === "POST")).toBe(true);
+    expect(calls.some((c) => path(c) === "/opportunities/upsert")).toBe(false);
   });
 
   it("still alerts and makes the opportunity when the task can't be created", async () => {

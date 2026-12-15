@@ -10,6 +10,7 @@ type VercelResponse = {
 };
 import { buildMetaEvent, normalizePhone, validateLead, type LeadInput } from "./_lib/lead.js";
 import { inquiryNote, isRepeat, type GhlNote } from "./_lib/inquiry.js";
+import { waitUntil } from "@vercel/functions";
 
 const GHL = "https://services.leadconnectorhq.com";
 const GHL_VERSION = "2021-07-28";
@@ -130,14 +131,17 @@ async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
     console.error("lead: could not create the task for Josh", err),
   );
 
-  // Last, because the old "owner lead" workflow creates (or overwrites) the opportunity on its own
-  // when that tag is new to the contact; this waits for it and then makes sure Josh owns it.
+  // The opportunity is settled after the visitor already has their answer: when "owner lead" is new
+  // to the contact, the old "Owner Lead > Create Opportunity" workflow makes (and later touches) the
+  // opportunity itself, so Josh is assigned only once it has finished.
   const hadOwnerTag = Array.isArray(upserted?.contact?.tags)
     && upserted.contact.tags.some((t: unknown) => String(t).toLowerCase() === OWNER_TAG);
-  await ensureOpportunity(token, locationId, contactId, lead, !hadOwnerTag).catch((err) =>
-    console.error("lead: could not create or reopen the Owner Sales opportunity", err),
-  );
-  return { contactId, quiet };
+  const opportunity = () =>
+    (hadOwnerTag
+      ? ensureOpportunity(token, locationId, contactId, lead)
+      : assignAfterWorkflow(token, locationId, contactId, lead)
+    ).catch((err) => console.error("lead: could not create or reopen the Owner Sales opportunity", err));
+  return { contactId, quiet, opportunity };
 }
 
 async function recentNotes(token: string, contactId: string): Promise<GhlNote[]> {
@@ -175,31 +179,53 @@ async function ownerSalesOpportunities(token: string, locationId: string, contac
   return (found?.opportunities || []).filter((o: Opportunity) => o.pipelineId === OWNER_SALES_PIPELINE_ID);
 }
 
-/** How long to wait for the old "owner lead" workflow to make its opportunity (it usually takes under a second). */
-export const ownerWorkflowWait = { pollMs: 1000, maxMs: 4000 };
+/**
+ * How long after the tags the old "owner lead" workflow is done with a new contact's opportunity.
+ * It creates it about a second after the tag and touches it again about a second later.
+ */
+export const ownerWorkflowWait = { delayMs: 6000 };
+
+/** Runs work after the response is sent. Swapped out in tests so they can wait for it. */
+export const background = { run: (p: Promise<unknown>) => waitUntil(p) };
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Every inquiry belongs in the Owner Sales Pipeline, assigned to Josh. Contacts imported from
- * outreach lists already carry "owner lead", so the old tag workflow never made them one.
- * When "owner lead" is new to the contact, that workflow makes the opportunity itself but leaves
- * it unassigned, so we wait for it rather than create one it would then overwrite.
- * An open opportunity stays where it is (Josh may have moved it on) and gets Josh if nobody has it;
- * a lost or abandoned one is reopened at New Lead; a won one is left alone.
+ * "owner lead" was new to the contact, so the old workflow made the Owner Sales opportunity (unassigned).
+ * Once it is done, upsert (matched by contact and pipeline in GHL's database, not its delayed search
+ * index) assigns Josh. If the workflow made none, the upsert creates one and it is set up at New Lead.
  */
-async function ensureOpportunity(
-  token: string,
-  locationId: string,
-  contactId: string,
-  lead: LeadInput,
-  waitForWorkflow: boolean,
-) {
-  let opps = await ownerSalesOpportunities(token, locationId, contactId);
-  for (let waited = 0; waitForWorkflow && opps.length === 0 && waited < ownerWorkflowWait.maxMs; ) {
-    await new Promise((r) => setTimeout(r, ownerWorkflowWait.pollMs));
-    waited += ownerWorkflowWait.pollMs;
-    opps = await ownerSalesOpportunities(token, locationId, contactId);
+async function assignAfterWorkflow(token: string, locationId: string, contactId: string, lead: LeadInput) {
+  await sleep(ownerWorkflowWait.delayMs);
+  const up = await ghl("/opportunities/upsert", {
+    token,
+    method: "POST",
+    body: JSON.stringify({ locationId, contactId, pipelineId: OWNER_SALES_PIPELINE_ID, assignedTo: JOSH_USER_ID }),
+  });
+  const id: string | undefined = up?.opportunity?.id;
+  if (up?.new === true && id) {
+    await ghl(`/opportunities/${id}`, {
+      token,
+      method: "PUT",
+      body: JSON.stringify({
+        pipelineStageId: NEW_LEAD_STAGE_ID,
+        status: "open",
+        name: `${lead.firstName} ${lead.lastName}`.trim(),
+        monetaryValue: OPPORTUNITY_VALUE,
+        source: lead.formName,
+      }),
+    });
   }
+}
 
+/**
+ * The contact already had "owner lead" (an outreach import or a returning lead), so the old workflow
+ * does not run and its opportunities are old enough to be in the search index. An open opportunity
+ * stays where it is (Josh may have moved it on) and gets Josh if nobody has it; a won one is left
+ * alone; a lost or abandoned one is reopened at New Lead; with none, one is created at New Lead.
+ */
+async function ensureOpportunity(token: string, locationId: string, contactId: string, lead: LeadInput) {
+  const opps = await ownerSalesOpportunities(token, locationId, contactId);
   const open = opps.find((o) => o.status === "open");
   if (open) {
     if (!open.assignedTo) {
@@ -334,7 +360,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // and the visitor still sees success. Only when both fail do we show an error.
   let quiet = quietEmail;
   try {
-    quiet = (await saveToGhl(result.lead, quietEmail)).quiet;
+    const saved = await saveToGhl(result.lead, quietEmail);
+    quiet = saved.quiet;
+    if (saved.opportunity) background.run(saved.opportunity());
   } catch (err) {
     console.error("lead: GHL save failed", err);
     try {
