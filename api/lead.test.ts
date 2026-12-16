@@ -62,6 +62,8 @@ describe("POST /api/lead", () => {
       "/contacts/upsert",
       "/contacts/id-ana@example.com/notes",
       "/contacts/id-ana@example.com/notes",
+      "/contacts/id-ana@example.com",
+      "/contacts/id-ana@example.com",
       "/contacts/id-ana@example.com/tags",
       "/contacts/id-ana@example.com/tags",
       "/contacts/id-ana@example.com/tags",
@@ -69,26 +71,33 @@ describe("POST /api/lead", () => {
       "https://graph.facebook.com/v21.0/123/events",
       "/opportunities/upsert",
     ]);
-    expect(calls.map((c) => c.init.method)).toEqual(["POST", "GET", "POST", "POST", "DELETE", "POST", "POST", "POST", "POST"]);
+    expect(calls.map((c) => c.init.method)).toEqual(["POST", "GET", "POST", "GET", "PUT", "POST", "DELETE", "POST", "POST", "POST", "POST"]);
     expect(JSON.parse(calls[0].init.body as string)).toMatchObject({
       locationId: "loc", email: "ana@example.com", phone: "+18085550100",
       customFields: [{ id: "BC1eEjuKOYx3Iy4dcVEc", field_value: "hi" }],
     });
     const note = JSON.parse(calls[2].init.body as string).body as string;
     expect(note).toContain("Website inquiry (Property Management - General)");
-    expect(note).toContain("Property or message: hi");
+    expect(note).toContain("Form: Property Management - General");
+    expect(note).toMatch(/Submitted: .+ HST/);
+    expect(note).toContain("First Name: Ana\nLast Name: Kai\nEmail: ana@example.com\nPhone: 8085550100");
+    expect(note).toContain("Property Address or Message: hi");
+    expect(note).toContain("Agreed to text messages: Yes");
     expect(note).not.toContain("repeat");
-    expect(JSON.parse(calls[3].init.body as string).tags).toEqual(["owner lead", "sms consent"]);
-    expect(JSON.parse(calls[4].init.body as string).tags).toEqual(["inbound-inquiry"]);
-    expect(JSON.parse(calls[5].init.body as string).tags).toEqual(["inbound-inquiry"]);
-    const task = JSON.parse(calls[6].init.body as string);
+    expect(JSON.parse(calls[4].init.body as string)).toEqual({
+      customFields: [{ id: "hKySiWQvnvtwIbzcnVRP", field_value: "hi" }],
+    });
+    expect(JSON.parse(calls[5].init.body as string).tags).toEqual(["owner lead", "sms consent"]);
+    expect(JSON.parse(calls[6].init.body as string).tags).toEqual(["inbound-inquiry"]);
+    expect(JSON.parse(calls[7].init.body as string).tags).toEqual(["inbound-inquiry"]);
+    const task = JSON.parse(calls[8].init.body as string);
     expect(task).toMatchObject({ title: "Call new owner inquiry: Ana Kai", completed: false, assignedTo: "IW3NKWYf2sNQLir9n1YH" });
     expect(task.body).toContain("Property or message: hi");
     expect(Number.isNaN(Date.parse(task.dueDate))).toBe(false);
-    expect(JSON.parse(calls[8].init.body as string)).toEqual({
+    expect(JSON.parse(calls[10].init.body as string)).toEqual({
       locationId: "loc", contactId: "id-ana@example.com", pipelineId: "S6xaPv3uaaVYb11Er3XN", assignedTo: "IW3NKWYf2sNQLir9n1YH",
     });
-    const meta = JSON.parse(calls[7].init.body as string);
+    const meta = JSON.parse(calls[9].init.body as string);
     expect(meta.data[0].event_id).toBe("evt-1");
     expect(meta.test_event_code).toBeUndefined();
   });
@@ -101,7 +110,7 @@ describe("POST /api/lead", () => {
       return ok({});
     });
     await run({ ...body, email: "fresh@example.com" });
-    const put = calls.find((c) => c.init.method === "PUT")!;
+    const put = calls.find((c) => c.init.method === "PUT" && path(c).startsWith("/opportunities/"))!;
     expect(path(put)).toBe("/opportunities/o9");
     expect(JSON.parse(put.init.body as string)).toEqual({
       pipelineStageId: "3a19c563-0cac-4b0f-b8c6-8b10f52179c6", status: "open", name: "Ana Kai",
@@ -129,6 +138,7 @@ describe("POST /api/lead", () => {
     opportunities: unknown[] | (() => unknown[]),
     fail: string[] = [],
     contactTags: string[] = ["owner lead"],
+    contactFields: { id: string; value: unknown }[] = [],
   ) {
     fake.mockImplementation(async (url: string, init: RequestInit) => {
       calls.push({ url, init });
@@ -141,6 +151,7 @@ describe("POST /api/lead", () => {
         return ok({ new: false, contact: { id, tags: contactTags } });
       }
       if (p.endsWith("/notes") && init.method === "GET") return ok({ notes });
+      if (/\/contacts\/c-[^/]+$/.test(p) && init.method === "GET") return ok({ contact: { customFields: contactFields } });
       if (p.endsWith("/opportunities/search")) {
         return ok({ opportunities: typeof opportunities === "function" ? opportunities() : opportunities });
       }
@@ -157,8 +168,67 @@ describe("POST /api/lead", () => {
     withRecords([recent("10 Wailea Ekolu place 804", 25)], []);
     const res = await run({ ...body, email: "repeat@example.com", message: "10 Wailea Ekolu Place, unit #804" });
     expect(res.code).toBe(200);
-    expect(calls.map(path)).toEqual(["/contacts/upsert", "/contacts/c-repeat@example.com/notes", "/contacts/c-repeat@example.com/notes"]);
+    expect(calls.map(path)).toEqual([
+      "/contacts/upsert",
+      "/contacts/c-repeat@example.com/notes",
+      "/contacts/c-repeat@example.com/notes",
+      "/contacts/c-repeat@example.com",
+      "/contacts/c-repeat@example.com",
+    ]);
     expect(JSON.parse(calls[2].init.body as string).body).toContain("repeat: no new alert sent");
+  });
+
+  describe("All Properties", () => {
+    const ALL = "hKySiWQvnvtwIbzcnVRP";
+    const allPropertiesPut = () => calls.find((c) => c.init.method === "PUT" && /^\/contacts\/[^/]+$/.test(path(c)));
+
+    it("adds a second property under the first instead of replacing it", async () => {
+      withRecords([], [], [], ["owner lead"], [{ id: ALL, value: "Wailea Ekolu 804" }]);
+      await run({ ...body, email: "second@example.com", message: "Wailea Ekolu 1608" });
+      expect(JSON.parse(allPropertiesPut()!.init.body as string)).toEqual({
+        customFields: [{ id: ALL, field_value: "Wailea Ekolu 804\nWailea Ekolu 1608" }],
+      });
+    });
+
+    it("starts the list from the property address the contact already has", async () => {
+      withRecords([], [], [], ["owner lead"], [{ id: "kojNmJCs7hjGQJ9Y80Kg", value: "10 Wailea Ekolu Place # 804" }]);
+      await run({ ...body, email: "seed@example.com", message: "Wailea Alua 202" });
+      expect(JSON.parse(allPropertiesPut()!.init.body as string).customFields[0].field_value)
+        .toBe("10 Wailea Ekolu Place # 804\nWailea Alua 202");
+    });
+
+    it("falls back to complex and unit when there is no property address", async () => {
+      withRecords([], [], [], ["owner lead"], [
+        { id: "wwvvoJDxAaVhoqjbZqB6", value: "Palms at Wailea" }, { id: "UeK47LG3BD5v4wuFHF5j", value: "1706" },
+      ]);
+      await run({ ...body, email: "complex@example.com", message: "Kihei Kai Nani 131" });
+      expect(JSON.parse(allPropertiesPut()!.init.body as string).customFields[0].field_value)
+        .toBe("Palms at Wailea 1706\nKihei Kai Nani 131");
+    });
+
+    it("leaves the list alone when the property is already on it", async () => {
+      withRecords([], [], [], ["owner lead"], [{ id: ALL, value: "10 Wailea Ekolu Place # 804" }]);
+      await run({ ...body, email: "same@example.com", message: "10 Wailea Ekolu place unit 804" });
+      expect(allPropertiesPut()).toBeUndefined();
+    });
+
+    it("does not read or change the list when the property box is empty", async () => {
+      withRecords([], []);
+      await run({ ...body, email: "nobox@example.com", message: "" });
+      expect(calls.some((c) => path(c) === "/contacts/c-nobox@example.com")).toBe(false);
+    });
+
+    it("still alerts when the list can't be updated", async () => {
+      withRecords([], []);
+      const records = fake.getMockImplementation()!;
+      fake.mockImplementation(async (url: string, init: RequestInit) =>
+        url.replace(/\?.*/, "").endsWith("/contacts/c-listfail@example.com")
+          ? (calls.push({ url, init }), new Response("no", { status: 500 }))
+          : records(url, init));
+      const res = await run({ ...body, email: "listfail@example.com" });
+      expect(res.code).toBe(200);
+      expect(tagCalls().length).toBe(3);
+    });
   });
 
   it("a different property from the same owner is a new inquiry", async () => {
@@ -191,7 +261,7 @@ describe("POST /api/lead", () => {
   it("gives Josh an open opportunity nobody has, without moving it", async () => {
     withRecords([], [{ id: "o4", status: "open", pipelineId: "S6xaPv3uaaVYb11Er3XN", assignedTo: null }]);
     await run({ ...body, email: "unassigned@example.com" });
-    const put = calls.find((c) => c.init.method === "PUT")!;
+    const put = calls.find((c) => c.init.method === "PUT" && path(c).startsWith("/opportunities/"))!;
     expect(path(put)).toBe("/opportunities/o4");
     expect(JSON.parse(put.init.body as string)).toEqual({ assignedTo: "IW3NKWYf2sNQLir9n1YH" });
   });
@@ -217,7 +287,7 @@ describe("POST /api/lead", () => {
   it("reopens a lost opportunity at New Lead for Josh", async () => {
     withRecords([], [{ id: "o2", status: "lost", pipelineId: "S6xaPv3uaaVYb11Er3XN" }]);
     await run({ ...body, email: "lostopp@example.com" });
-    const put = calls.find((c) => c.init.method === "PUT")!;
+    const put = calls.find((c) => c.init.method === "PUT" && path(c).startsWith("/opportunities/"))!;
     expect(path(put)).toBe("/opportunities/o2");
     expect(JSON.parse(put.init.body as string)).toEqual({
       status: "open", pipelineStageId: "3a19c563-0cac-4b0f-b8c6-8b10f52179c6", assignedTo: "IW3NKWYf2sNQLir9n1YH",

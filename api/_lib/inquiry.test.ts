@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { inquiryNote, isRepeat, messageFromNote, normalizeMessage, REPEAT_WINDOW_MS } from "./inquiry";
+import { hawaiiTime, inquiryNote, isRepeat, mergeProperties, messageFromNote, normalizeMessage, REPEAT_WINDOW_MS } from "./inquiry";
 
 const at = new Date("2026-12-13T17:02:20.000Z");
 const now = at.getTime();
 const note = (message: string | undefined, msAgo: number, repeat = false) => ({
-  body: inquiryNote({ formName: "Property Management - General", message, repeat, at }),
+  body: inquiryNote(
+    { formName: "Property Management - General", firstName: "Ana", lastName: "Kai", email: "a@b.co", phone: "808", message },
+    { repeat, at },
+  ),
   dateAdded: new Date(now - msAgo).toISOString(),
 });
 
@@ -13,6 +16,8 @@ describe("inquiry notes", () => {
     expect(messageFromNote(note("10 Wailea Ekolu place 804", 0).body)).toBe("10 Wailea Ekolu place 804");
     expect(messageFromNote(note("", 0).body)).toBe("");
     expect(messageFromNote("Called him, no answer")).toBeNull();
+    // Notes written before the full-form note still count for repeats.
+    expect(messageFromNote("Website inquiry (x)\nProperty or message: 804\nSubmitted: x")).toBe("804");
   });
 
   it("matches the same property written slightly differently", () => {
@@ -28,5 +33,51 @@ describe("inquiry notes", () => {
     expect(isRepeat([note(undefined, 1000)], "", now)).toBe(true);
     expect(isRepeat([{ body: "Website inquiry (x)\nProperty or message: 804" }], "804", now)).toBe(false);
     expect(isRepeat([], "804", now)).toBe(false);
+  });
+});
+
+describe("full form note", () => {
+  it("lists the form, Hawaii date and time, and every question with its answer", () => {
+    const body = inquiryNote(
+      {
+        formName: "Property Management - General", firstName: "Ana", lastName: "Kai", email: "ana@example.com",
+        phone: "808-555-0100", message: "Wailea Ekolu 804", smsConsent: false, sourceUrl: "https://example.com/management",
+      },
+      { repeat: false, at },
+    );
+    expect(body).toBe([
+      "Website inquiry (Property Management - General)",
+      "Form: Property Management - General",
+      "Submitted: Sun, Dec 13, 2026, 7:02 AM HST",
+      "",
+      "First Name: Ana",
+      "Last Name: Kai",
+      "Email: ana@example.com",
+      "Phone: 808-555-0100",
+      "Property Address or Message: Wailea Ekolu 804",
+      "Agreed to text messages: No",
+      "Page: https://example.com/management",
+    ].join("\n"));
+  });
+
+  it("writes Hawaii time, which has no daylight saving", () => {
+    expect(hawaiiTime(new Date("2026-07-01T22:30:00Z"))).toBe("Wed, Jul 1, 2026, 12:30 PM HST");
+  });
+});
+
+describe("mergeProperties", () => {
+  it("adds a new property on its own line", () => {
+    expect(mergeProperties("Wailea Akahi 101", [], "Wailea Alua 202")).toBe("Wailea Akahi 101\nWailea Alua 202");
+  });
+  it("starts from what the contact already has when the list is empty", () => {
+    expect(mergeProperties("", ["Palms at Wailea 1706"], "Kihei Kai Nani 131")).toBe("Palms at Wailea 1706\nKihei Kai Nani 131");
+    expect(mergeProperties(undefined, [""], "Kihei Kai Nani 131")).toBe("Kihei Kai Nani 131");
+  });
+  it("returns null when nothing changes", () => {
+    expect(mergeProperties("10 Wailea Ekolu Place # 804", [], "10 wailea ekolu place, unit 804")).toBeNull();
+    expect(mergeProperties("Wailea Akahi 101", [], "  ")).toBeNull();
+  });
+  it("puts a multi-line answer on one line", () => {
+    expect(mergeProperties("", [], "Wailea Ekolu\n804")).toBe("Wailea Ekolu 804");
   });
 });
