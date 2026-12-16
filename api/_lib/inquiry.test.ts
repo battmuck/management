@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hawaiiTime, inquiryNote, isRepeat, mergeProperties, messageFromNote, normalizeMessage, REPEAT_WINDOW_MS } from "./inquiry";
+import { hawaiiTime, ownPage, inquiryNote, isRepeat, mergeProperties, messageFromNote, normalizeMessage, REPEAT_WINDOW_MS } from "./inquiry";
 
 const at = new Date("2026-12-13T17:02:20.000Z");
 const now = at.getTime();
@@ -41,7 +41,7 @@ describe("full form note", () => {
     const body = inquiryNote(
       {
         formName: "Property Management - General", firstName: "Ana", lastName: "Kai", email: "ana@example.com",
-        phone: "808-555-0100", message: "Wailea Ekolu 804", smsConsent: false, sourceUrl: "https://example.com/management",
+        phone: "808-555-0100", message: "Wailea Ekolu 804", smsConsent: false, sourceUrl: "https://management.hawaiivacationhomes.com/management?fbclid=abc",
       },
       { repeat: false, at },
     );
@@ -56,7 +56,7 @@ describe("full form note", () => {
       "Phone: 808-555-0100",
       "Property Address or Message: Wailea Ekolu 804",
       "Agreed to text messages: No",
-      "Page: https://example.com/management",
+      "Page: https://management.hawaiivacationhomes.com/management",
     ].join("\n"));
   });
 
@@ -79,5 +79,17 @@ describe("mergeProperties", () => {
   });
   it("puts a multi-line answer on one line", () => {
     expect(mergeProperties("", [], "Wailea Ekolu\n804")).toBe("Wailea Ekolu 804");
+  });
+});
+
+describe("ownPage", () => {
+  it("keeps only HVH's own https pages, without the query string", () => {
+    expect(ownPage("https://management.hawaiivacationhomes.com/management?x=1")).toBe("https://management.hawaiivacationhomes.com/management");
+    expect(ownPage("https://hawaiivacationhomes.com/")).toBe("https://hawaiivacationhomes.com/");
+    expect(ownPage("https://evil.example/login")).toBeNull();
+    expect(ownPage("https://hawaiivacationhomes.com.evil.example/")).toBeNull();
+    expect(ownPage("http://hawaiivacationhomes.com/")).toBeNull();
+    expect(ownPage("javascript:alert(1)")).toBeNull();
+    expect(ownPage("not a url")).toBeNull();
   });
 });

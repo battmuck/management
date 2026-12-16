@@ -72,8 +72,24 @@ export function inquiryNote(sub: Submission, opts: { repeat: boolean; at: Date }
     `Phone: ${answer(sub.phone)}`,
     `${MESSAGE_LABEL}${answer(sub.message)}`,
     `Agreed to text messages: ${sub.smsConsent ? "Yes" : "No"}`,
-    ...(sub.sourceUrl ? [`Page: ${sub.sourceUrl}`] : []),
+    ...(ownPage(sub.sourceUrl) ? [`Page: ${ownPage(sub.sourceUrl)}`] : []),
   ].join("\n");
+}
+
+/**
+ * The page the form was sent from, only when it is one of HVH's own https pages, so a
+ * forged request can't plant an outside link in the CRM. Query strings are dropped.
+ */
+export function ownPage(sourceUrl: string | undefined): string | null {
+  if (!sourceUrl) return null;
+  try {
+    const u = new URL(sourceUrl);
+    const host = u.hostname.toLowerCase();
+    const ours = host === "hawaiivacationhomes.com" || host.endsWith(".hawaiivacationhomes.com");
+    return u.protocol === "https:" && ours ? `${u.origin}${u.pathname}` : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
