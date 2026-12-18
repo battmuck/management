@@ -9,13 +9,18 @@ type VercelResponse = {
   status(code: number): { json(body: unknown): unknown };
 };
 import { buildMetaEvent, normalizePhone, validateLead, type LeadInput } from "./_lib/lead.js";
-import { inquiryNote, isRepeat, type GhlNote } from "./_lib/inquiry.js";
+import { inquiryNote, isRepeat, mergeProperties, type GhlNote } from "./_lib/inquiry.js";
 import { waitUntil } from "@vercel/functions";
 
 const GHL = "https://services.leadconnectorhq.com";
 const GHL_VERSION = "2021-07-28";
 /** GHL custom field that holds the visitor's message (used by the Slack alert). */
 const MESSAGE_FIELD_ID = "BC1eEjuKOYx3Iy4dcVEc";
+/** Property Info fields. "All Properties" is multi-line and only ever added to, so a second property never replaces the first. */
+const ALL_PROPERTIES_FIELD_ID = "hKySiWQvnvtwIbzcnVRP";
+const PROPERTY_ADDRESS_FIELD_ID = "kojNmJCs7hjGQJ9Y80Kg";
+const CONDO_COMPLEX_FIELD_ID = "wwvvoJDxAaVhoqjbZqB6";
+const UNIT_NUMBER_FIELD_ID = "UeK47LG3BD5v4wuFHF5j";
 const OWNER_TAG = "owner lead";
 /**
  * Re-added on every new inquiry. Only the "Inbound Owner Inquiry" workflow listens to it
@@ -105,8 +110,11 @@ async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
   await ghl(`/contacts/${contactId}/notes`, {
     token,
     method: "POST",
-    body: JSON.stringify({ body: inquiryNote({ formName: lead.formName, message: lead.message, repeat, at: now }) }),
+    body: JSON.stringify({ body: inquiryNote(lead, { repeat, at: now }) }),
   }).catch((err) => console.error("lead: could not add note", err));
+  await addToAllProperties(token, contactId, lead.message).catch((err) =>
+    console.error("lead: could not update All Properties", err),
+  );
   if (repeat) return { contactId, quiet: true };
 
   // Tags are added (never replaced), so existing tags on the contact stay.
@@ -142,6 +150,28 @@ async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
       : assignAfterWorkflow(token, locationId, contactId, lead)
     ).catch((err) => console.error("lead: could not create or reopen the Owner Sales opportunity", err));
   return { contactId, quiet, opportunity };
+}
+
+type CustomFieldValue = { id?: string; value?: unknown };
+
+/** Adds what the owner typed in the property box to the contact's "All Properties" list (never replacing it). */
+async function addToAllProperties(token: string, contactId: string, entry: string | undefined) {
+  if (!entry?.trim()) return;
+  const data = await ghl(`/contacts/${contactId}`, { token, method: "GET" });
+  const fields: CustomFieldValue[] = Array.isArray(data?.contact?.customFields) ? data.contact.customFields : [];
+  const value = (id: string) => {
+    const v = fields.find((f) => f.id === id)?.value;
+    return typeof v === "string" ? v.trim() : "";
+  };
+  const address = value(PROPERTY_ADDRESS_FIELD_ID);
+  const complexUnit = [value(CONDO_COMPLEX_FIELD_ID), value(UNIT_NUMBER_FIELD_ID)].filter(Boolean).join(" ");
+  const next = mergeProperties(value(ALL_PROPERTIES_FIELD_ID), [address || complexUnit], entry);
+  if (next === null) return;
+  await ghl(`/contacts/${contactId}`, {
+    token,
+    method: "PUT",
+    body: JSON.stringify({ customFields: [{ id: ALL_PROPERTIES_FIELD_ID, field_value: next }] }),
+  });
 }
 
 async function recentNotes(token: string, contactId: string): Promise<GhlNote[]> {

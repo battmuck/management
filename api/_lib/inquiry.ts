@@ -10,8 +10,36 @@ export const NOTE_PREFIX = "Website inquiry";
 /** A submission with the same message inside this window is a repeat. */
 export const REPEAT_WINDOW_MS = 12 * 60 * 60 * 1000;
 
-const MESSAGE_LABEL = "Property or message: ";
+/** Matches the question on the website form. Notes written before Dec 2026 used the older label. */
+const MESSAGE_LABEL = "Property Address or Message: ";
+const LEGACY_MESSAGE_LABELS = ["Property or message: "];
 const NONE = "(none)";
+
+/** What one website submission contained, in the order the form asks it. */
+export type Submission = {
+  formName: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  message?: string;
+  smsConsent?: boolean;
+  sourceUrl?: string;
+};
+
+/** "Tue, Dec 16, 2026, 10:42 AM HST". HVH works in Hawaii time. */
+export function hawaiiTime(at: Date): string {
+  const s = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Pacific/Honolulu",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(at);
+  return `${s} HST`;
+}
 
 /** Ignores case, punctuation and filler words, so "place 804" and "Place, unit #804" match. */
 export function normalizeMessage(message: string | undefined): string {
@@ -23,11 +51,61 @@ export function normalizeMessage(message: string | undefined): string {
     .join(" ");
 }
 
-export function inquiryNote(opts: { formName: string; message?: string; repeat: boolean; at: Date }): string {
+/**
+ * The note added to the contact for every submission: form name, date and time (Hawaii),
+ * then every question on the form with the answer given. It keeps what the owner first
+ * wrote even after someone edits the contact's fields.
+ */
+export function inquiryNote(sub: Submission, opts: { repeat: boolean; at: Date }): string {
   const head = opts.repeat
-    ? `${NOTE_PREFIX} (${opts.formName}), repeat: no new alert sent`
-    : `${NOTE_PREFIX} (${opts.formName})`;
-  return [head, `${MESSAGE_LABEL}${opts.message?.trim() || NONE}`, `Submitted: ${opts.at.toISOString()}`].join("\n");
+    ? `${NOTE_PREFIX} (${sub.formName}), repeat: no new alert sent`
+    : `${NOTE_PREFIX} (${sub.formName})`;
+  const answer = (v: string | undefined) => v?.trim() || NONE;
+  return [
+    head,
+    `Form: ${sub.formName}`,
+    `Submitted: ${hawaiiTime(opts.at)}`,
+    "",
+    `First Name: ${answer(sub.firstName)}`,
+    `Last Name: ${answer(sub.lastName)}`,
+    `Email: ${answer(sub.email)}`,
+    `Phone: ${answer(sub.phone)}`,
+    `${MESSAGE_LABEL}${answer(sub.message)}`,
+    `Agreed to text messages: ${sub.smsConsent ? "Yes" : "No"}`,
+    ...(ownPage(sub.sourceUrl) ? [`Page: ${ownPage(sub.sourceUrl)}`] : []),
+  ].join("\n");
+}
+
+/**
+ * The page the form was sent from, only when it is one of HVH's own https pages, so a
+ * forged request can't plant an outside link in the CRM. Query strings are dropped.
+ */
+export function ownPage(sourceUrl: string | undefined): string | null {
+  if (!sourceUrl) return null;
+  try {
+    const u = new URL(sourceUrl);
+    const host = u.hostname.toLowerCase();
+    const ours = host === "hawaiivacationhomes.com" || host.endsWith(".hawaiivacationhomes.com");
+    return u.protocol === "https:" && ours ? `${u.origin}${u.pathname}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The contact's "All Properties" list with this submission's property added, or null when
+ * nothing changes. Earlier properties are never replaced. When the list is still empty it
+ * starts from what the contact already has (the property address, or complex and unit),
+ * so an owner's first property is kept when they ask about a second one.
+ */
+export function mergeProperties(current: string | undefined, existing: string[], entry: string | undefined): string | null {
+  const clean = (v: string) => v.replace(/\s+/g, " ").trim().slice(0, 300);
+  const before = (current || "").split("\n").map(clean).filter(Boolean);
+  const lines = before.length ? [...before] : existing.map(clean).filter(Boolean);
+  const add = clean(entry || "");
+  if (add && !lines.some((l) => normalizeMessage(l) === normalizeMessage(add))) lines.push(add);
+  const next = lines.join("\n");
+  return next === before.join("\n") ? null : next;
 }
 
 export type GhlNote = { body?: string; dateAdded?: string };
@@ -35,10 +113,14 @@ export type GhlNote = { body?: string; dateAdded?: string };
 /** The message an inquiry note recorded, or null if the note is not an inquiry note. */
 export function messageFromNote(body: string | undefined): string | null {
   if (!body || !body.startsWith(NOTE_PREFIX)) return null;
-  const line = body.split("\n").find((l) => l.startsWith(MESSAGE_LABEL));
-  if (line === undefined) return null;
-  const msg = line.slice(MESSAGE_LABEL.length);
-  return msg === NONE ? "" : msg;
+  const labels = [MESSAGE_LABEL, ...LEGACY_MESSAGE_LABELS];
+  for (const l of body.split("\n")) {
+    const label = labels.find((x) => l.startsWith(x));
+    if (label === undefined) continue;
+    const msg = l.slice(label.length);
+    return msg === NONE ? "" : msg;
+  }
+  return null;
 }
 
 /** True when an inquiry with the same message was noted inside the repeat window. */
