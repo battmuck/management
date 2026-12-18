@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hawaiiTime, ownPage, inquiryNote, isRepeat, mergeProperties, messageFromNote, normalizeMessage, REPEAT_WINDOW_MS } from "./inquiry";
+import { hawaiiTime, inquiryNote, isRepeat, mergeProperties, messageFromNote, normalizeMessage, REPEAT_WINDOW_MS } from "./inquiry";
 
 const at = new Date("2026-12-13T17:02:20.000Z");
 const now = at.getTime();
@@ -37,31 +37,37 @@ describe("inquiry notes", () => {
 });
 
 describe("full form note", () => {
-  it("lists the form, Hawaii date and time, and every question with its answer", () => {
+  it("lists the form, Hawaii date and time, then every field in form order with its answer", () => {
     const body = inquiryNote(
       {
         formName: "Property Management - General", firstName: "Ana", lastName: "Kai", email: "ana@example.com",
-        phone: "808-555-0100", message: "Wailea Ekolu 804", smsConsent: false, sourceUrl: "https://management.hawaiivacationhomes.com/management?fbclid=abc",
+        phone: "808-555-0100", message: "Wailea Ekolu 804", smsConsent: false,
       },
       { repeat: false, at },
     );
     expect(body).toBe([
-      "Website inquiry (Property Management - General)",
-      "Form: Property Management - General",
-      "Submitted: Sun, Dec 13, 2026, 7:02 AM HST",
-      "",
+      "Property Management - General form",
+      "Submitted: Dec 13, 2026, 7:02 am",
       "First Name: Ana",
       "Last Name: Kai",
       "Email: ana@example.com",
       "Phone: 808-555-0100",
       "Property Address or Message: Wailea Ekolu 804",
-      "Agreed to text messages: No",
-      "Page: https://management.hawaiivacationhomes.com/management",
+      "Text message consent: No",
     ].join("\n"));
   });
 
-  it("writes Hawaii time, which has no daylight saving", () => {
-    expect(hawaiiTime(new Date("2026-07-01T22:30:00Z"))).toBe("Wed, Jul 1, 2026, 12:30 PM HST");
+  it("marks a repeat on the first line", () => {
+    expect(note("804", 0, true).body.split("\n")[0]).toBe("Property Management - General form (repeat, no new alert sent)");
+  });
+
+  it("writes plain Hawaii time, which has no daylight saving", () => {
+    expect(hawaiiTime(new Date("2026-07-01T22:30:00Z"))).toBe("Jul 1, 2026, 12:30 pm");
+    expect(hawaiiTime(new Date("2026-12-18T00:47:45Z"))).toBe("Dec 17, 2026, 2:47 pm");
+  });
+
+  it("does not treat a team member's own note as an inquiry", () => {
+    expect(messageFromNote("Called him. Property Address or Message: n/a")).toBeNull();
   });
 });
 
@@ -82,14 +88,3 @@ describe("mergeProperties", () => {
   });
 });
 
-describe("ownPage", () => {
-  it("keeps only HVH's own https pages, without the query string", () => {
-    expect(ownPage("https://management.hawaiivacationhomes.com/management?x=1")).toBe("https://management.hawaiivacationhomes.com/management");
-    expect(ownPage("https://hawaiivacationhomes.com/")).toBe("https://hawaiivacationhomes.com/");
-    expect(ownPage("https://evil.example/login")).toBeNull();
-    expect(ownPage("https://hawaiivacationhomes.com.evil.example/")).toBeNull();
-    expect(ownPage("http://hawaiivacationhomes.com/")).toBeNull();
-    expect(ownPage("javascript:alert(1)")).toBeNull();
-    expect(ownPage("not a url")).toBeNull();
-  });
-});
