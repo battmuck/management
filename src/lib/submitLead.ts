@@ -16,6 +16,8 @@ export type LeadFormValues = {
   website: string; // honeypot
 };
 
+import { getAttribution } from "./attribution";
+
 export const META_PIXEL_ID = "1274460218113655";
 
 function cookie(name: string): string {
@@ -58,6 +60,7 @@ export async function submitLead({ values, formId, formName, elapsedMs }: Submit
       sourceUrl: window.location.href,
       fbp: cookie("_fbp"),
       fbc: getFbc(),
+      attribution: getAttribution(),
     }),
   });
   const data = await res.json().catch(() => ({}));

@@ -87,7 +87,7 @@ describe("POST /api/lead", () => {
     expect(JSON.parse(calls[4].init.body as string)).toEqual({
       customFields: [{ id: "hKySiWQvnvtwIbzcnVRP", field_value: "hi" }],
     });
-    expect(JSON.parse(calls[5].init.body as string).tags).toEqual(["owner lead", "sms consent"]);
+    expect(JSON.parse(calls[5].init.body as string).tags).toEqual(["owner lead", "src-direct", "sms consent"]);
     expect(JSON.parse(calls[6].init.body as string).tags).toEqual(["inbound-inquiry"]);
     expect(JSON.parse(calls[7].init.body as string).tags).toEqual(["inbound-inquiry"]);
     const task = JSON.parse(calls[8].init.body as string);
@@ -316,12 +316,12 @@ describe("POST /api/lead", () => {
 
   it("does not add the sms consent tag when the box is unchecked", async () => {
     await run({ ...body, email: "noconsent@example.com", smsConsent: false });
-    expect(JSON.parse(tagsCall().init.body as string).tags).toEqual(["owner lead"]);
+    expect(JSON.parse(tagsCall().init.body as string).tags).toEqual(["owner lead", "src-direct"]);
   });
 
   it("never adds the sms consent tag to a contact that already existed", async () => {
     await run({ ...body, email: "old-owner@example.com", smsConsent: true });
-    expect(JSON.parse(tagsCall().init.body as string).tags).toEqual(["owner lead"]);
+    expect(JSON.parse(tagsCall().init.body as string).tags).toEqual(["owner lead", "src-direct"]);
   });
 
   it("still succeeds when Meta fails", async () => {

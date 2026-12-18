@@ -9,7 +9,7 @@ type VercelResponse = {
   status(code: number): { json(body: unknown): unknown };
 };
 import { buildMetaEvent, normalizePhone, validateLead, type LeadInput } from "./_lib/lead.js";
-import { inquiryNote, isRepeat, mergeProperties, type GhlNote } from "./_lib/inquiry.js";
+import { inquiryNote, isRepeat, mergeProperties, sourceTag, type GhlNote } from "./_lib/inquiry.js";
 import { waitUntil } from "@vercel/functions";
 
 const GHL = "https://services.leadconnectorhq.com";
@@ -118,7 +118,7 @@ async function saveToGhl(lead: LeadInput, quietEmail: boolean) {
   if (repeat) return { contactId, quiet: true };
 
   // Tags are added (never replaced), so existing tags on the contact stay.
-  const tags = [OWNER_TAG];
+  const tags = [OWNER_TAG, sourceTag(lead)];
   // Consent is only recorded on contacts this form created; an existing contact's consent is left as is.
   if (lead.smsConsent && upserted?.new === true) tags.push("sms consent");
   await ghl(`/contacts/${contactId}/tags`, { token, method: "POST", body: JSON.stringify({ tags }) });
