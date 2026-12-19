@@ -94,9 +94,10 @@ const OwnerLeadForm = ({ formId, formName }: Props) => {
         <input type="checkbox" className="mt-0.5 shrink-0" checked={values.smsConsent}
           onChange={(e) => set("smsConsent", e.target.checked)} />
         <span>
-          I agree to receive text messages from Hawaii Equity Management LLC at the phone number provided about my
-          revenue estimate, property management services, and related follow-up. Message frequency varies. Msg &amp;
-          data rates may apply. Reply STOP to opt out, HELP for help. See our{" "}
+          I agree to receive promotional and informational text messages from Hawaii Equity Management LLC at the phone
+          number provided about my revenue estimate, property management services, and related follow-up. Message
+          frequency varies. Msg &amp; data rates may apply. Consent is not a condition of any purchase or service. Reply
+          STOP to opt out, HELP for help. See our{" "}
           <a className="underline" href="https://hawaiivacationhomes.com/privacy-policy/" target="_blank" rel="noreferrer">Privacy Policy</a> and{" "}
           <a className="underline" href="https://hawaiivacationhomes.com/terms-and-conditions/" target="_blank" rel="noreferrer">Terms &amp; Conditions</a>.
         </span>

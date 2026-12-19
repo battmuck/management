@@ -54,6 +54,7 @@ describe("full form note", () => {
       "Phone: 808-555-0100",
       "Property Address or Message: Wailea Ekolu 804",
       "Text message consent: No",
+      "Lead source: Direct or unknown",
     ].join("\n"));
   });
 
@@ -88,3 +89,43 @@ describe("mergeProperties", () => {
   });
 });
 
+import { leadSource, sourceTag, sourceLines } from "./inquiry";
+import { cleanAttribution } from "./lead";
+
+describe("lead source", () => {
+  it("Facebook ad tags win", () => {
+    expect(leadSource({ attribution: { utmSource: "facebook" } })).toBe("facebook");
+    expect(leadSource({ attribution: { adClick: true } })).toBe("facebook");
+    expect(leadSource({ fbc: "fb.1.1.abc" })).toBe("facebook");
+    expect(sourceTag({ attribution: { utmSource: "Instagram" } })).toBe("src-facebook");
+  });
+  it("search, other site, direct", () => {
+    expect(leadSource({ attribution: { referrerHost: "www.google.com" } })).toBe("google");
+    expect(leadSource({ attribution: { referrerHost: "example.com" } })).toBe("referral");
+    expect(leadSource({})).toBe("direct");
+  });
+  it("note lines name the campaign and ad", () => {
+    const lines = sourceLines({ attribution: { utmSource: "facebook", utmMedium: "paid", utmCampaign: "c1", utmContent: "ad1", adClick: true, landingPath: "/management" } });
+    expect(lines).toContain("Lead source: Facebook ad");
+    expect(lines).toContain("Campaign: c1");
+    expect(lines).toContain("Ad: ad1");
+    expect(lines).toContain("Landing page: /management");
+  });
+  it("the inquiry note ends with the source", () => {
+    const body = inquiryNote(
+      { formName: "F", firstName: "A", lastName: "B", email: "a@b.co", phone: "1", attribution: { utmSource: "facebook" } },
+      { repeat: false, at: new Date("2026-12-18T00:00:00Z") },
+    );
+    expect(body).toContain("Lead source: Facebook ad");
+  });
+});
+
+describe("cleanAttribution", () => {
+  it("keeps known fields, trims and drops junk", () => {
+    expect(cleanAttribution({ utmSource: " facebook\n", evil: "x", adClick: "yes" })).toEqual({
+      utmSource: "facebook", utmMedium: undefined, utmCampaign: undefined, utmContent: undefined, adClick: undefined, referrerHost: undefined, landingPath: undefined,
+    });
+    expect(cleanAttribution({ evil: "x" })).toBeUndefined();
+    expect(cleanAttribution("nope")).toBeUndefined();
+  });
+});

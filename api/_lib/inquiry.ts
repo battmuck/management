@@ -25,7 +25,55 @@ export type Submission = {
   phone: string;
   message?: string;
   smsConsent?: boolean;
+  sourceUrl?: string;
+  fbc?: string;
+  attribution?: {
+    utmSource?: string;
+    utmMedium?: string;
+    utmCampaign?: string;
+    utmContent?: string;
+    adClick?: boolean;
+    referrerHost?: string;
+    landingPath?: string;
+  };
 };
+
+export type LeadSource = "facebook" | "google" | "referral" | "direct";
+
+const FACEBOOK_SOURCES = ["facebook", "fb", "instagram", "ig", "meta"];
+const SEARCH_HOSTS = ["google.", "bing.com", "duckduckgo.com", "yahoo.com"];
+
+/**
+ * Where a lead most likely came from. Ad tags win, then an earlier Facebook ad click
+ * (the _fbc cookie lasts 90 days), then search, then any other referrer, else direct.
+ */
+export function leadSource(sub: Pick<Submission, "attribution" | "fbc">): LeadSource {
+  const a = sub.attribution;
+  const utm = (a?.utmSource || "").toLowerCase();
+  if (a?.adClick || FACEBOOK_SOURCES.includes(utm) || sub.fbc) return "facebook";
+  const host = (a?.referrerHost || "").toLowerCase();
+  if (utm === "google" || SEARCH_HOSTS.some((h) => host.includes(h))) return "google";
+  if (host) return "referral";
+  return "direct";
+}
+
+/** Tag added to the contact: src-facebook, src-google, src-referral or src-direct. */
+export const sourceTag = (sub: Pick<Submission, "attribution" | "fbc">) => `src-${leadSource(sub)}`;
+
+/** The note lines describing where the lead came from. */
+export function sourceLines(sub: Pick<Submission, "attribution" | "fbc">): string[] {
+  const a = sub.attribution;
+  const label = { facebook: "Facebook ad", google: "Google or search", referral: "Other website", direct: "Direct or unknown" }[leadSource(sub)];
+  const lines = [`Lead source: ${label}`];
+  if (a?.utmCampaign) lines.push(`Campaign: ${a.utmCampaign}`);
+  if (a?.utmContent) lines.push(`Ad: ${a.utmContent}`);
+  if (a?.utmSource || a?.utmMedium) lines.push(`UTM: ${[a?.utmSource, a?.utmMedium].filter(Boolean).join(" / ")}`);
+  if (a?.adClick) lines.push("Facebook ad click id: yes (this visit)");
+  else if (sub.fbc) lines.push("Facebook ad click cookie: yes (earlier visit, up to 90 days)");
+  if (a?.referrerHost) lines.push(`Referrer: ${a.referrerHost}`);
+  if (a?.landingPath) lines.push(`Landing page: ${a.landingPath}`);
+  return lines;
+}
 
 /** "Dec 17, 2026, 2:47 pm", in Hawaii time (HVH works in Hawaii time). */
 export function hawaiiTime(at: Date): string {
@@ -67,6 +115,7 @@ export function inquiryNote(sub: Submission, opts: { repeat: boolean; at: Date }
     `Phone: ${answer(sub.phone)}`,
     `${MESSAGE_LABEL}${answer(sub.message)}`,
     `Text message consent: ${sub.smsConsent ? "Yes" : "No"}`,
+    ...sourceLines(sub),
   ].join("\n");
 }
 

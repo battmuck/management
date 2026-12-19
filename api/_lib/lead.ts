@@ -1,6 +1,17 @@
 import { createHash } from "node:crypto";
 
 /** Fields the browser sends to /api/lead. */
+/** Where the visitor came from, as the browser remembered it. Every field is optional and untrusted. */
+export type LeadAttribution = {
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  adClick?: boolean;
+  referrerHost?: string;
+  landingPath?: string;
+};
+
 export type LeadInput = {
   firstName: string;
   lastName: string;
@@ -14,6 +25,7 @@ export type LeadInput = {
   sourceUrl?: string;
   fbp?: string;
   fbc?: string;
+  attribution?: LeadAttribution;
   /** Honeypot: real people leave this empty. */
   website?: string;
   /** Milliseconds between the form rendering and submit. */
@@ -38,6 +50,26 @@ export function normalizePhone(raw: string): string {
   if (digits.length === 10) return `+1${digits}`;
   if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
   return digits ? `+${digits}` : "";
+}
+
+/** Keeps only the known fields, as short single-line strings. */
+export function cleanAttribution(raw: unknown): LeadAttribution | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const s = (k: string, max = 100) => {
+    const v = typeof r[k] === "string" ? (r[k] as string).replace(/[\r\n]+/g, " ").trim().slice(0, max) : "";
+    return v || undefined;
+  };
+  const out: LeadAttribution = {
+    utmSource: s("utmSource"),
+    utmMedium: s("utmMedium"),
+    utmCampaign: s("utmCampaign"),
+    utmContent: s("utmContent"),
+    adClick: r.adClick === true ? true : undefined,
+    referrerHost: s("referrerHost", 100),
+    landingPath: s("landingPath", 150),
+  };
+  return Object.values(out).some((v) => v !== undefined) ? out : undefined;
 }
 
 export type ValidationResult =
@@ -70,6 +102,7 @@ export function validateLead(body: unknown): ValidationResult {
     sourceUrl: str("sourceUrl", 500),
     fbp: str("fbp", 120),
     fbc: str("fbc", 200),
+    attribution: cleanAttribution(b.attribution),
   };
 
   if (!lead.firstName || !lead.lastName) return { ok: false, error: "Please enter your name." };
