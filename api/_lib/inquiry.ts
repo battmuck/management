@@ -4,8 +4,9 @@
  * Pure functions, so they are easy to test.
  */
 
-/** Every inquiry note starts with this, so earlier inquiries can be found again. */
+/** Notes written before Dec 18, 2026 start with this. */
 export const NOTE_PREFIX = "Website inquiry";
+const SUBMITTED_LABEL = "Submitted: ";
 
 /** A submission with the same message inside this window is a repeat. */
 export const REPEAT_WINDOW_MS = 12 * 60 * 60 * 1000;
@@ -74,18 +75,18 @@ export function sourceLines(sub: Pick<Submission, "attribution" | "fbc">): strin
   return lines;
 }
 
-/** "Tue, Dec 16, 2026, 10:42 AM HST". HVH works in Hawaii time. */
+/** "Dec 17, 2026, 2:47 pm", in Hawaii time (HVH works in Hawaii time). */
 export function hawaiiTime(at: Date): string {
-  const s = new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: "Pacific/Honolulu",
-    weekday: "short",
     month: "short",
     day: "numeric",
     year: "numeric",
     hour: "numeric",
     minute: "2-digit",
-  }).format(at);
-  return `${s} HST`;
+  })
+    .format(at)
+    .replace(/\s?(AM|PM)$/, (m) => ` ${m.trim().toLowerCase()}`);
 }
 
 /** Ignores case, punctuation and filler words, so "place 804" and "Place, unit #804" match. */
@@ -99,46 +100,23 @@ export function normalizeMessage(message: string | undefined): string {
 }
 
 /**
- * The note added to the contact for every submission: form name, date and time (Hawaii),
- * then every question on the form with the answer given. It keeps what the owner first
- * wrote even after someone edits the contact's fields.
+ * The note added to the contact for every submission: the form, when it was sent
+ * (Hawaii time), then every field in the order the form shows it, with the answer given.
+ * It keeps what the owner first wrote even after someone edits the contact's fields.
  */
 export function inquiryNote(sub: Submission, opts: { repeat: boolean; at: Date }): string {
-  const head = opts.repeat
-    ? `${NOTE_PREFIX} (${sub.formName}), repeat: no new alert sent`
-    : `${NOTE_PREFIX} (${sub.formName})`;
   const answer = (v: string | undefined) => v?.trim() || NONE;
   return [
-    head,
-    `Form: ${sub.formName}`,
-    `Submitted: ${hawaiiTime(opts.at)}`,
-    "",
+    `${sub.formName} form${opts.repeat ? " (repeat, no new alert sent)" : ""}`,
+    `${SUBMITTED_LABEL}${hawaiiTime(opts.at)}`,
     `First Name: ${answer(sub.firstName)}`,
     `Last Name: ${answer(sub.lastName)}`,
     `Email: ${answer(sub.email)}`,
     `Phone: ${answer(sub.phone)}`,
     `${MESSAGE_LABEL}${answer(sub.message)}`,
-    `Agreed to text messages: ${sub.smsConsent ? "Yes" : "No"}`,
-    ...(ownPage(sub.sourceUrl) ? [`Page: ${ownPage(sub.sourceUrl)}`] : []),
-    "",
+    `Text message consent: ${sub.smsConsent ? "Yes" : "No"}`,
     ...sourceLines(sub),
   ].join("\n");
-}
-
-/**
- * The page the form was sent from, only when it is one of HVH's own https pages, so a
- * forged request can't plant an outside link in the CRM. Query strings are dropped.
- */
-export function ownPage(sourceUrl: string | undefined): string | null {
-  if (!sourceUrl) return null;
-  try {
-    const u = new URL(sourceUrl);
-    const host = u.hostname.toLowerCase();
-    const ours = host === "hawaiivacationhomes.com" || host.endsWith(".hawaiivacationhomes.com");
-    return u.protocol === "https:" && ours ? `${u.origin}${u.pathname}` : null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -161,9 +139,12 @@ export type GhlNote = { body?: string; dateAdded?: string };
 
 /** The message an inquiry note recorded, or null if the note is not an inquiry note. */
 export function messageFromNote(body: string | undefined): string | null {
-  if (!body || !body.startsWith(NOTE_PREFIX)) return null;
+  if (!body) return null;
+  const lines = body.split("\n");
+  // Current notes have a "Submitted:" line; older ones start with "Website inquiry".
+  if (!body.startsWith(NOTE_PREFIX) && !lines.some((l) => l.startsWith(SUBMITTED_LABEL))) return null;
   const labels = [MESSAGE_LABEL, ...LEGACY_MESSAGE_LABELS];
-  for (const l of body.split("\n")) {
+  for (const l of lines) {
     const label = labels.find((x) => l.startsWith(x));
     if (label === undefined) continue;
     const msg = l.slice(label.length);

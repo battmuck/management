@@ -77,12 +77,11 @@ describe("POST /api/lead", () => {
       customFields: [{ id: "BC1eEjuKOYx3Iy4dcVEc", field_value: "hi" }],
     });
     const note = JSON.parse(calls[2].init.body as string).body as string;
-    expect(note).toContain("Website inquiry (Property Management - General)");
-    expect(note).toContain("Form: Property Management - General");
-    expect(note).toMatch(/Submitted: .+ HST/);
+    expect(note.split("\n")[0]).toBe("Property Management - General form");
+    expect(note).toMatch(/Submitted: [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} (am|pm)/);
     expect(note).toContain("First Name: Ana\nLast Name: Kai\nEmail: ana@example.com\nPhone: 8085550100");
     expect(note).toContain("Property Address or Message: hi");
-    expect(note).toContain("Agreed to text messages: Yes");
+    expect(note).toContain("Text message consent: Yes");
     expect(note).not.toContain("repeat");
     expect(JSON.parse(calls[4].init.body as string)).toEqual({
       customFields: [{ id: "hKySiWQvnvtwIbzcnVRP", field_value: "hi" }],
@@ -175,7 +174,7 @@ describe("POST /api/lead", () => {
       "/contacts/c-repeat@example.com",
       "/contacts/c-repeat@example.com",
     ]);
-    expect(JSON.parse(calls[2].init.body as string).body).toContain("repeat: no new alert sent");
+    expect(JSON.parse(calls[2].init.body as string).body).toContain("(repeat, no new alert sent)");
   });
 
   describe("All Properties", () => {
